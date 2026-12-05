@@ -206,6 +206,7 @@ private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int) 
         Text("Spent ${money(spent)} of ${money(plan.spendTotal)}", fontSize = 13.sp, color = Muted)
         if (daysLeft > 0 && left > 0) {
             Text("≈ AED ${money(Math.floor(left / daysLeft))} a day for the $daysLeft days left", fontWeight = FontWeight.SemiBold)
+            Text("${money(left)} left ÷ $daysLeft days. Rent, car loan and Egypt transfer are already set aside.", fontSize = 12.sp, color = Muted)
         }
         HorizontalDivider(color = Track)
         val saved = plan.income - plan.fixedTotal - spent

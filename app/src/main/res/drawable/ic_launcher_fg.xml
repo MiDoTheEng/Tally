@@ -2,7 +2,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Four tally marks crossed by a fifth -->
-    <path android:fillColor="#F5F3EC" android:pathData="M38,36h5v36h-5zM47,36h5v36h-5zM56,36h5v36h-5zM65,36h5v36h-5z" />
-    <path android:fillColor="#F5F3EC" android:pathData="M31,64.5L75,41l2.4,4.5L33.4,69z" />
+    <!-- Gold coin with a dollar sign -->
+    <path android:fillColor="#E8B931" android:pathData="M54,27a27,27 0,1 1,0 54a27,27 0,1 1,0 -54z" />
+    <path android:fillColor="#F6D365" android:pathData="M54,31a23,23 0,1 1,0 46a23,23 0,1 1,0 -46z" />
+    <path android:strokeColor="#14532D" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M62.5,45.5C61,41.5 57.5,40 53.5,40C48.5,40 45.5,42.5 45.5,46.5C45.5,51 49.5,52.5 54,54C58.5,55.5 62.5,57 62.5,61.5C62.5,65.5 59,68 54,68C49.5,68 46,66.5 44.5,62.5" />
+    <path android:strokeColor="#14532D" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M54,34.5L54,73.5" />
 </vector>
