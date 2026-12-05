@@ -1,4 +1,4 @@
-package com.midotheeng.dirham
+package com.midotheeng.tally
 
 import android.content.Intent
 import android.os.Bundle
@@ -119,7 +119,7 @@ private fun HomeScreen(listenerOn: Boolean, onPlan: () -> Unit) {
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dirham", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+                    Text("Tally", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
                     IconButton(onClick = onPlan) { Icon(Icons.Default.Settings, "Monthly plan", tint = Ink) }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +135,7 @@ private fun HomeScreen(listenerOn: Boolean, onPlan: () -> Unit) {
                     Column {
                         Text("Turn on auto-tracking", fontWeight = FontWeight.Bold)
                         Text(
-                            "Allow Dirham to read notifications so card payments from ADCB, Google Wallet and bank SMS are logged by themselves. " +
+                            "Allow Tally to read notifications so card payments from ADCB, Google Wallet and bank SMS are logged by themselves. " +
                                 "If Android says \"Restricted setting\": App info → ⋮ → Allow restricted settings, then try again.",
                             fontSize = 13.sp, color = Muted,
                         )

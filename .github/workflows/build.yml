@@ -27,19 +27,19 @@ jobs:
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk Dirham.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Tally.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Dirham.apk
-          path: Dirham.apk
+          name: Tally.apk
+          path: Tally.apk
 
       - name: Publish to the "latest" release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Dirham (latest build)
-          body: "Built from ${{ github.sha }}. Download Dirham.apk on your phone and install it."
+          name: Tally (latest build)
+          body: "Built from ${{ github.sha }}. Download Tally.apk on your phone and install it."
           prerelease: false
           make_latest: true
-          files: Dirham.apk
+          files: Tally.apk

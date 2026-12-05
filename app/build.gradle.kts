@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.midotheeng.dirham"
+    namespace = "com.midotheeng.tally"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.midotheeng.dirham"
+        applicationId = "com.midotheeng.tally"
         minSdk = 28
         targetSdk = 35
         versionCode = 1
@@ -17,21 +17,21 @@ android {
     }
 
     signingConfigs {
-        create("dirham") {
-            storeFile = file("dirham.keystore")
-            storePassword = "dirham123"
-            keyAlias = "dirham"
-            keyPassword = "dirham123"
+        create("tally") {
+            storeFile = file("tally.keystore")
+            storePassword = "tally1234"
+            keyAlias = "tally"
+            keyPassword = "tally1234"
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("dirham")
+            signingConfig = signingConfigs.getByName("tally")
         }
         debug {
-            signingConfig = signingConfigs.getByName("dirham")
+            signingConfig = signingConfigs.getByName("tally")
         }
     }
 

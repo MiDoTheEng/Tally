@@ -1,4 +1,4 @@
-package com.midotheeng.dirham
+package com.midotheeng.tally
 
 data class Parsed(val amount: Double, val merchant: String, val text: String)
 

@@ -1,4 +1,4 @@
-package com.midotheeng.dirham
+package com.midotheeng.tally
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,7 +75,7 @@ const val OTHER = "Other"
 fun monthKey(t: Long): Int = Calendar.getInstance().run { timeInMillis = t; get(Calendar.YEAR) * 12 + get(Calendar.MONTH) }
 
 object Store {
-    private const val PREFS = "dirham"
+    private const val PREFS = "tally"
     private val _txns = MutableStateFlow<List<Txn>>(emptyList())
     val txns: StateFlow<List<Txn>> = _txns
     private val _plan = MutableStateFlow(Plan.DEFAULT)

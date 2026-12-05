@@ -1,4 +1,4 @@
-package com.midotheeng.dirham
+package com.midotheeng.tally
 
 import android.app.Notification
 import android.service.notification.NotificationListenerService
