@@ -1,0 +1,404 @@
+package com.midotheeng.dirham
+
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private val Ink = Color(0xFF14532D)
+private val Paper = Color(0xFFF5F3EC)
+private val Card = Color(0xFFFFFFFF)
+private val Muted = Color(0xFF6B6F68)
+private val Warn = Color(0xFFB42318)
+private val Track = Color(0xFFE6E3DA)
+
+fun money(v: Double): String =
+    if (v % 1.0 == 0.0) String.format(Locale.US, "%,.0f", v) else String.format(Locale.US, "%,.2f", v)
+
+class MainActivity : ComponentActivity() {
+    private val listenerOn = mutableStateOf(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Store.load(this)
+        setContent {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = Ink, onPrimary = Color.White, background = Paper, surface = Card,
+                    secondaryContainer = Color(0xFFDCEBDF), onSecondaryContainer = Ink,
+                )
+            ) {
+                Surface(Modifier.fillMaxSize(), color = Paper) { App(listenerOn.value) }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        listenerOn.value = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+    }
+}
+
+@Composable
+private fun App(listenerOn: Boolean) {
+    var screen by remember { mutableStateOf("home") }
+    when (screen) {
+        "plan" -> {
+            BackHandler { screen = "home" }
+            PlanScreen(onDone = { screen = "home" })
+        }
+        else -> HomeScreen(listenerOn, onPlan = { screen = "plan" })
+    }
+}
+
+/* ---------------------------------------------------------------- Home */
+
+@Composable
+private fun HomeScreen(listenerOn: Boolean, onPlan: () -> Unit) {
+    val ctx = LocalContext.current
+    val txns by Store.txns.collectAsState()
+    val plan by Store.plan.collectAsState()
+    val nowKey = monthKey(System.currentTimeMillis())
+    var key by remember { mutableIntStateOf(nowKey) }
+    var editing by remember { mutableStateOf<Txn?>(null) }
+    var adding by remember { mutableStateOf(false) }
+
+    val month = txns.filter { monthKey(it.time) == key }
+    val variable = month.filterNot { plan.isFixed(it.category) }
+    val spent = variable.sumOf { it.amount }
+    val left = plan.spendTotal - spent
+    val cal = Calendar.getInstance()
+    val daysLeft = cal.getActualMaximum(Calendar.DAY_OF_MONTH) - cal.get(Calendar.DAY_OF_MONTH) + 1
+
+    Scaffold(
+        containerColor = Paper,
+        floatingActionButton = {
+            FloatingActionButton(onClick = { adding = true }, containerColor = Ink, contentColor = Color.White) {
+                Icon(Icons.Default.Add, contentDescription = "Add spend")
+            }
+        },
+    ) { pad ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Dirham", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onPlan) { Icon(Icons.Default.Settings, "Monthly plan", tint = Ink) }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { key-- }) { Text("‹", fontSize = 24.sp, color = Ink) }
+                    Text(monthName(key), Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    TextButton(onClick = { if (key < nowKey) key++ }, enabled = key < nowKey) { Text("›", fontSize = 24.sp) }
+                }
+            }
+
+            if (!listenerOn) item {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFF4D6)).padding(14.dp)) {
+                    Column {
+                        Text("Turn on auto-tracking", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Allow Dirham to read notifications so card payments from ADCB, Google Wallet and bank SMS are logged by themselves. " +
+                                "If Android says \"Restricted setting\": App info → ⋮ → Allow restricted settings, then try again.",
+                            fontSize = 13.sp, color = Muted,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Open settings") }
+                    }
+                }
+            }
+
+            item { SummaryCard(plan, spent, left, if (key == nowKey) daysLeft else 0) }
+            item { FixedCard(plan, month) }
+            item { CategoriesCard(plan, variable) }
+
+            val review = month.count { it.review }
+            item {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("Spends", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                    if (review > 0) Text("$review to sort — tap them", color = Warn, fontSize = 13.sp)
+                }
+            }
+            if (month.isEmpty()) item { Text("Nothing yet this month. Tap + to add a spend.", color = Muted) }
+            items(month, key = { it.id }) { t -> TxnRow(t) { editing = t } }
+        }
+    }
+
+    if (adding || editing != null) {
+        TxnDialog(
+            existing = editing, plan = plan,
+            defaultTime = if (key == nowKey) System.currentTimeMillis() else midMonth(key),
+            onDismiss = { adding = false; editing = null },
+            onSave = { Store.upsert(ctx, it); adding = false; editing = null },
+            onDelete = { Store.delete(ctx, it.id); editing = null },
+        )
+    }
+}
+
+private fun monthName(key: Int): String {
+    val c = Calendar.getInstance().apply { set(key / 12, key % 12, 1) }
+    return SimpleDateFormat("MMMM yyyy", Locale.US).format(c.time)
+}
+
+private fun midMonth(key: Int): Long =
+    Calendar.getInstance().apply { set(key / 12, key % 12, 15, 12, 0, 0) }.timeInMillis
+
+@Composable
+private fun Section(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun Bar(fraction: Float, over: Boolean) {
+    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Track)) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(4.dp))
+            .background(if (over) Warn else Ink))
+    }
+}
+
+@Composable
+private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int) {
+    Section {
+        Text("Left to spend", color = Muted, fontSize = 13.sp)
+        Text("AED ${money(left)}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = if (left < 0) Warn else Ink)
+        Bar(if (plan.spendTotal > 0) (spent / plan.spendTotal).toFloat() else 0f, left < 0)
+        Text("Spent ${money(spent)} of ${money(plan.spendTotal)}", fontSize = 13.sp, color = Muted)
+        if (daysLeft > 0 && left > 0) {
+            Text("≈ AED ${money(Math.floor(left / daysLeft))} a day for the $daysLeft days left", fontWeight = FontWeight.SemiBold)
+        }
+        HorizontalDivider(color = Track)
+        val saved = plan.income - plan.fixedTotal - spent
+        Row { Text("Salary", Modifier.weight(1f), color = Muted); Text(money(plan.income)) }
+        Row { Text("Fixed costs", Modifier.weight(1f), color = Muted); Text("− ${money(plan.fixedTotal)}") }
+        Row { Text("Spent so far", Modifier.weight(1f), color = Muted); Text("− ${money(spent)}") }
+        Row {
+            Text("Would save now", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Text("AED ${money(saved)}", fontWeight = FontWeight.SemiBold, color = if (saved < plan.saveTarget) Warn else Ink)
+        }
+        Text("Goal: save AED ${money(plan.saveTarget)} this month", fontSize = 12.sp, color = Muted)
+    }
+}
+
+@Composable
+private fun FixedCard(plan: Plan, month: List<Txn>) {
+    Section {
+        Text("Fixed every month", fontWeight = FontWeight.Bold)
+        plan.fixed.forEach { f ->
+            val paid = month.any { it.category == f.name }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (paid) "✓" else "○", color = if (paid) Ink else Muted, modifier = Modifier.width(22.dp))
+                Text(f.name, Modifier.weight(1f))
+                Text(money(f.amount), color = if (paid) Ink else Muted)
+            }
+        }
+        Text("Ticked when a payment for it is logged.", fontSize = 12.sp, color = Muted)
+    }
+}
+
+@Composable
+private fun CategoriesCard(plan: Plan, variable: List<Txn>) {
+    Section {
+        Text("Where it goes", fontWeight = FontWeight.Bold)
+        plan.categories.forEach { c ->
+            val s = variable.filter { it.category == c.name }.sumOf { it.amount }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row {
+                    Text(c.name, Modifier.weight(1f))
+                    Text("${money(s)} / ${money(c.amount)}", color = if (s > c.amount) Warn else Muted, fontSize = 14.sp)
+                }
+                Bar(if (c.amount > 0) (s / c.amount).toFloat() else if (s > 0) 1f else 0f, s > c.amount)
+            }
+        }
+        // Spends whose category was later removed from the plan still count.
+        val known = plan.categories.map { it.name }.toSet()
+        val orphan = variable.filter { it.category !in known }.sumOf { it.amount }
+        if (orphan > 0) Text("Other (old categories): ${money(orphan)}", fontSize = 13.sp, color = Muted)
+    }
+}
+
+private val dayFmt = SimpleDateFormat("EEE d MMM · HH:mm", Locale.US)
+
+@Composable
+private fun TxnRow(t: Txn, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(if (t.review) Color(0xFFFFF4D6) else Card).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(t.note.ifBlank { t.category }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                (if (t.note.isNotBlank()) t.category + " · " else "") + dayFmt.format(Date(t.time)) + if (t.auto) " · auto" else "",
+                fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text("${money(t.amount)}", fontWeight = FontWeight.Bold)
+    }
+}
+
+/* ---------------------------------------------------------------- Add / edit */
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TxnDialog(
+    existing: Txn?, plan: Plan, defaultTime: Long,
+    onDismiss: () -> Unit, onSave: (Txn) -> Unit, onDelete: (Txn) -> Unit,
+) {
+    var amount by remember { mutableStateOf(existing?.amount?.let { money(it).replace(",", "") } ?: "") }
+    var note by remember { mutableStateOf(existing?.note ?: "") }
+    var cat by remember { mutableStateOf(existing?.category ?: plan.categories.firstOrNull()?.name ?: OTHER) }
+    val value = amount.replace(",", "").toDoubleOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Card,
+        title = { Text(if (existing == null) "Add a spend" else "Spend") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = amount, onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Amount (AED)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = note, onValueChange = { note = it }, label = { Text("Where / what (optional)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Category", fontSize = 13.sp, color = Muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    plan.categories.forEach { c -> FilterChip(selected = cat == c.name, onClick = { cat = c.name }, label = { Text(c.name) }) }
+                }
+                Text("Fixed costs", fontSize = 13.sp, color = Muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    plan.fixed.forEach { c -> FilterChip(selected = cat == c.name, onClick = { cat = c.name }, label = { Text(c.name) }) }
+                }
+                if (existing != null) {
+                    Text(
+                        dayFmt.format(Date(existing.time)) + if (existing.auto) " · logged from a notification" else "",
+                        fontSize = 12.sp, color = Muted,
+                    )
+                    TextButton(onClick = { onDelete(existing) }) { Text("Delete", color = Warn) }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = value != null && value > 0, onClick = {
+                val v = value ?: return@Button
+                onSave(
+                    existing?.copy(amount = v, note = note.trim(), category = cat, review = false)
+                        ?: Txn(amount = v, note = note.trim(), category = cat, time = defaultTime)
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/* ---------------------------------------------------------------- Plan */
+
+private data class EditLine(val name: String, val amount: String)
+
+@Composable
+private fun PlanScreen(onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val plan by Store.plan.collectAsState()
+    var income by remember { mutableStateOf(money(plan.income).replace(",", "")) }
+    val fixed = remember { plan.fixed.map { EditLine(it.name, money(it.amount).replace(",", "")) }.toMutableStateList() }
+    val cats = remember { plan.categories.map { EditLine(it.name, money(it.amount).replace(",", "")) }.toMutableStateList() }
+
+    fun lines(l: List<EditLine>) = l.mapNotNull { e ->
+        val a = e.amount.toDoubleOrNull() ?: return@mapNotNull null
+        e.name.trim().takeIf { it.isNotEmpty() }?.let { Line(it, a) }
+    }
+    val draft = Plan(income.toDoubleOrNull() ?: 0.0, lines(fixed), lines(cats))
+
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Monthly plan", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDone) { Text("Cancel") }
+        }
+        Section {
+            OutlinedTextField(
+                value = income, onValueChange = { income = it.filter { c -> c.isDigit() || c == '.' } },
+                label = { Text("Monthly salary (AED)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        LinesEditor("Fixed every month", fixed)
+        LinesEditor("Spending limits", cats)
+        Section {
+            Row { Text("Salary", Modifier.weight(1f), color = Muted); Text(money(draft.income)) }
+            Row { Text("Fixed", Modifier.weight(1f), color = Muted); Text("− ${money(draft.fixedTotal)}") }
+            Row { Text("Spending", Modifier.weight(1f), color = Muted); Text("− ${money(draft.spendTotal)}") }
+            Row {
+                Text("Save each month", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                Text("AED ${money(draft.saveTarget)}", fontWeight = FontWeight.Bold, color = if (draft.saveTarget < 0) Warn else Ink)
+            }
+        }
+        Button(onClick = { Store.setPlan(ctx, draft); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("Save plan") }
+    }
+}
+
+@Composable
+private fun LinesEditor(title: String, list: MutableList<EditLine>) {
+    Section {
+        Text(title, fontWeight = FontWeight.Bold)
+        list.forEachIndexed { i, e ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(e.name, { list[i] = e.copy(name = it) }, Modifier.weight(1.6f), singleLine = true)
+                OutlinedTextField(
+                    e.amount, { v -> list[i] = e.copy(amount = v.filter { it.isDigit() || it == '.' }) }, Modifier.weight(1f),
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                IconButton(onClick = { list.removeAt(i) }) { Icon(Icons.Default.Close, "Remove", tint = Muted) }
+            }
+        }
+        TextButton(onClick = { list.add(EditLine("", "")) }) { Text("+ Add") }
+    }
+}
