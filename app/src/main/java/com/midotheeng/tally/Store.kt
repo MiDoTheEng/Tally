@@ -18,17 +18,19 @@ data class Txn(
     val time: Long = System.currentTimeMillis(),
     val auto: Boolean = false,
     val review: Boolean = false,
+    /** App the notification came from (auto spends only). */
+    val src: String = "",
 ) {
     fun toJson() = JSONObject().apply {
         put("id", id); put("a", amount); put("c", category); put("n", note)
-        put("t", time); put("auto", auto); put("r", review)
+        put("t", time); put("auto", auto); put("r", review); put("s", src)
     }
 
     companion object {
         fun fromJson(o: JSONObject) = Txn(
             id = o.getString("id"), amount = o.getDouble("a"), category = o.getString("c"),
             note = o.optString("n"), time = o.getLong("t"),
-            auto = o.optBoolean("auto"), review = o.optBoolean("r"),
+            auto = o.optBoolean("auto"), review = o.optBoolean("r"), src = o.optString("s"),
         )
     }
 }
@@ -53,7 +55,7 @@ data class Plan(val income: Double, val fixed: List<Line>, val categories: List<
         private fun lines(a: JSONArray) = List(a.length()) { a.getJSONObject(it).let { o -> Line(o.getString("n"), o.getDouble("a")) } }
         fun fromJson(o: JSONObject) = Plan(o.getDouble("income"), lines(o.getJSONArray("fixed")), lines(o.getJSONArray("cats")))
 
-        /** Starting plan from what Ahmed told Claude: 9,000 salary, rent, car loan, money home. */
+        /** Starting plan: salary, rent, car loan, money home. */
         val DEFAULT = Plan(
             income = 9000.0,
             fixed = listOf(Line("Rent", 1800.0), Line("Car loan", 807.0), Line("Egypt transfer", 1000.0)),
@@ -80,7 +82,11 @@ object Store {
     val txns: StateFlow<List<Txn>> = _txns
     private val _plan = MutableStateFlow(Plan.DEFAULT)
     val plan: StateFlow<Plan> = _plan
+    private val _maybes = MutableStateFlow<List<Txn>>(emptyList())
+    /** Bank notifications with an amount that didn't clearly say "purchase": waiting for one tap. */
+    val maybes: StateFlow<List<Txn>> = _maybes
     private var merchants = JSONObject()
+    private val seen = ArrayDeque<String>()
     private var loaded = false
 
     @Synchronized
@@ -93,18 +99,42 @@ object Store {
         }.getOrDefault(emptyList()).sortedByDescending { it.time }
         _plan.value = p.getString("plan", null)?.let { runCatching { Plan.fromJson(JSONObject(it)) }.getOrNull() } ?: Plan.DEFAULT
         merchants = runCatching { JSONObject(p.getString("merchants", "{}")!!) }.getOrDefault(JSONObject())
+        _maybes.value = runCatching {
+            JSONArray(p.getString("maybes", "[]")).let { a -> List(a.length()) { Txn.fromJson(a.getJSONObject(it)) } }
+        }.getOrDefault(emptyList())
+        seen.clear()
+        p.getString("seen", "")!!.split("\n").filter { it.isNotBlank() }.forEach { seen.addLast(it) }
     }
+
+    /** True the first time a notification is seen (kept across restarts), false for repeats. */
+    @Synchronized
+    fun markSeen(ctx: Context, sig: String): Boolean {
+        load(ctx)
+        if (sig in seen) return false
+        seen.addLast(sig)
+        while (seen.size > 200) seen.removeFirst()
+        prefs(ctx).edit().putString("seen", seen.joinToString("\n")).commit()
+        return true
+    }
+
+    fun setListenerSeen(ctx: Context) {
+        prefs(ctx).edit().putLong("listener_at", System.currentTimeMillis()).apply()
+    }
+
+    fun flag(ctx: Context, name: String) = prefs(ctx).getBoolean(name, false)
+    fun setFlag(ctx: Context, name: String) { prefs(ctx).edit().putBoolean(name, true).apply() }
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun saveTxns(ctx: Context, list: List<Txn>) {
         _txns.value = list.sortedByDescending { it.time }
-        prefs(ctx).edit().putString("txns", JSONArray().apply { _txns.value.forEach { put(it.toJson()) } }.toString()).apply()
+        // commit (not apply): the listener's process can be killed right after a payment arrives.
+        prefs(ctx).edit().putString("txns", JSONArray().apply { _txns.value.forEach { put(it.toJson()) } }.toString()).commit()
     }
 
     fun setPlan(ctx: Context, plan: Plan) {
         _plan.value = plan
-        prefs(ctx).edit().putString("plan", plan.toJson().toString()).apply()
+        prefs(ctx).edit().putString("plan", plan.toJson().toString()).commit()
     }
 
     @Synchronized
@@ -123,25 +153,90 @@ object Store {
 
     @Synchronized
     fun delete(ctx: Context, id: String) {
+        load(ctx)
         saveTxns(ctx, _txns.value.filterNot { it.id == id })
     }
 
     /**
-     * A payment seen in a notification. The same purchase often shows twice (Wallet + bank SMS),
-     * so the same amount within 10 minutes counts once.
+     * A payment seen in a notification. The same purchase often shows twice (Wallet + bank SMS), so the
+     * same amount within 10 minutes from a *different* app counts once. Two payments of the same amount
+     * reported by the same app (two coffees) are both kept.
      */
     @Synchronized
-    fun addAuto(ctx: Context, p: Parsed, time: Long): Boolean {
+    fun addAuto(ctx: Context, p: Parsed, time: Long, src: String): Boolean {
         load(ctx)
         val list = _txns.value
-        val dup = list.firstOrNull { abs(it.amount - p.amount) < 0.01 && abs(it.time - time) < 10 * 60_000 }
+        val dup = list.firstOrNull {
+            it.auto && it.src != src && abs(it.amount - p.amount) < 0.01 && abs(it.time - time) < 10 * 60_000
+        }
         if (dup != null) {
-            if (dup.auto && dup.note.isBlank() && p.merchant.isNotBlank()) upsertRaw(ctx, dup.copy(note = p.merchant))
+            if (dup.note.isBlank() && p.merchant.isNotBlank()) upsertRaw(ctx, dup.copy(note = p.merchant))
             return false
         }
+        // A "maybe" for the same payment is now confirmed: drop it.
+        dropMaybe(ctx) { abs(it.amount - p.amount) < 0.01 && abs(it.time - time) < 10 * 60_000 }
         val (cat, sure) = guessCategory(p)
-        saveTxns(ctx, list + Txn(amount = p.amount, category = cat, note = p.merchant, time = time, auto = true, review = !sure))
+        saveTxns(ctx, list + Txn(amount = p.amount, category = cat, note = p.merchant, time = time, auto = true, review = !sure, src = src))
         return true
+    }
+
+    @Synchronized
+    fun addMaybe(ctx: Context, p: Parsed, time: Long, src: String) {
+        load(ctx)
+        if (_txns.value.any { abs(it.amount - p.amount) < 0.01 && abs(it.time - time) < 10 * 60_000 }) return
+        val (cat, _) = guessCategory(p)
+        val t = Txn(amount = p.amount, category = cat, note = p.merchant.ifBlank { p.text.lineSequence().firstOrNull().orEmpty().take(40) },
+            time = time, auto = true, review = true, src = src)
+        saveMaybes(ctx, (listOf(t) + _maybes.value).take(30))
+    }
+
+    @Synchronized
+    fun acceptMaybe(ctx: Context, t: Txn) {
+        load(ctx)
+        dropMaybe(ctx) { it.id == t.id }
+        saveTxns(ctx, _txns.value + t)
+    }
+
+    @Synchronized
+    fun ignoreMaybe(ctx: Context, id: String) = dropMaybe(ctx) { it.id == id }
+
+    private fun dropMaybe(ctx: Context, what: (Txn) -> Boolean) {
+        if (_maybes.value.any(what)) saveMaybes(ctx, _maybes.value.filterNot(what))
+    }
+
+    private fun saveMaybes(ctx: Context, list: List<Txn>) {
+        _maybes.value = list
+        prefs(ctx).edit().putString("maybes", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()).commit()
+    }
+
+    /* ---------- Backup: everything in one JSON file the user keeps. */
+
+    @Synchronized
+    fun exportJson(ctx: Context): String {
+        load(ctx)
+        return JSONObject().apply {
+            put("app", "spent"); put("v", 1); put("at", System.currentTimeMillis())
+            put("plan", _plan.value.toJson())
+            put("txns", JSONArray().apply { _txns.value.forEach { put(it.toJson()) } })
+            put("merchants", merchants)
+        }.toString()
+    }
+
+    /** Merges a backup in: spends already here (same id) are kept once. Returns how many were added. */
+    @Synchronized
+    fun importJson(ctx: Context, json: String): Int {
+        load(ctx)
+        val o = JSONObject(json)
+        val incoming = o.getJSONArray("txns").let { a -> List(a.length()) { Txn.fromJson(a.getJSONObject(it)) } }
+        val have = _txns.value.map { it.id }.toSet()
+        val add = incoming.filter { it.id !in have }
+        o.optJSONObject("plan")?.let { runCatching { setPlan(ctx, Plan.fromJson(it)) } }
+        o.optJSONObject("merchants")?.let { m ->
+            m.keys().forEach { k -> if (!merchants.has(k)) merchants.put(k, m.getString(k)) }
+            prefs(ctx).edit().putString("merchants", merchants.toString()).commit()
+        }
+        saveTxns(ctx, _txns.value + add)
+        return add.size
     }
 
     private fun upsertRaw(ctx: Context, t: Txn) =
@@ -149,7 +244,7 @@ object Store {
 
     private fun rememberMerchant(ctx: Context, merchant: String, cat: String) {
         merchants.put(merchant.lowercase().trim(), cat)
-        prefs(ctx).edit().putString("merchants", merchants.toString()).apply()
+        prefs(ctx).edit().putString("merchants", merchants.toString()).commit()
     }
 
     private fun guessCategory(p: Parsed): Pair<String, Boolean> {

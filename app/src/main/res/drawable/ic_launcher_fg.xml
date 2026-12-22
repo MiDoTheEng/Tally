@@ -2,11 +2,17 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Gold coin with a dollar sign -->
-    <path android:fillColor="#E8B931" android:pathData="M54,27a27,27 0,1 1,0 54a27,27 0,1 1,0 -54z" />
-    <path android:fillColor="#F6D365" android:pathData="M54,31a23,23 0,1 1,0 46a23,23 0,1 1,0 -46z" />
-    <path android:strokeColor="#14532D" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"
-        android:pathData="M62.5,45.5C61,41.5 57.5,40 53.5,40C48.5,40 45.5,42.5 45.5,46.5C45.5,51 49.5,52.5 54,54C58.5,55.5 62.5,57 62.5,61.5C62.5,65.5 59,68 54,68C49.5,68 46,66.5 44.5,62.5" />
-    <path android:strokeColor="#14532D" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"
-        android:pathData="M54,34.5L54,73.5" />
+    <!-- Two stacked banknotes -->
+    <path android:fillColor="#6FBF85"
+        android:pathData="M27,34H75A4,4 0 0 1 79,38V62A4,4 0 0 1 75,66H27A4,4 0 0 1 23,62V38A4,4 0 0 1 27,34Z" />
+    <path android:fillColor="#E4F5E8"
+        android:pathData="M33,42H81A4,4 0 0 1 85,46V70A4,4 0 0 1 81,74H33A4,4 0 0 1 29,70V46A4,4 0 0 1 33,42Z" />
+    <path android:strokeColor="#14532D" android:strokeWidth="1.6" android:fillColor="#00000000" android:strokeAlpha="0.55"
+        android:pathData="M35,46.5H79A1.5,1.5 0 0 1 80.5,48V68A1.5,1.5 0 0 1 79,69.5H35A1.5,1.5 0 0 1 33.5,68V48A1.5,1.5 0 0 1 35,46.5Z" />
+    <path android:fillColor="#14532D"
+        android:pathData="M57,50a8,8 0 1 1,0 16a8,8 0 1 1,0 -16z" />
+    <path android:fillColor="#E4F5E8"
+        android:pathData="M57,54a4,4 0 1 1,0 8a4,4 0 1 1,0 -8z" />
+    <path android:fillColor="#14532D"
+        android:pathData="M40,55.5a2.5,2.5 0 1 1,0 5a2.5,2.5 0 1 1,0 -5zM74,55.5a2.5,2.5 0 1 1,0 5a2.5,2.5 0 1 1,0 -5z" />
 </vector>

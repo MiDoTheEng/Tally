@@ -2,7 +2,15 @@ package com.midotheeng.tally
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.stringResource
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -70,30 +78,39 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         listenerOn.value = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+        // If a battery saver unbound the listener, this binds it again (and it then catches up on missed payments).
+        if (listenerOn.value) SpendListener.rebind(this)
     }
 }
 
 @Composable
 private fun App(listenerOn: Boolean) {
-    var screen by remember { mutableStateOf("home") }
+    var screen by rememberSaveable { mutableStateOf("home") }
+    // Kept here so going to the plan and back returns to the same month and scroll position.
+    val listState = rememberLazyListState()
+    val nowKey = monthKey(System.currentTimeMillis())
+    var key by rememberSaveable { mutableIntStateOf(nowKey) }
     when (screen) {
         "plan" -> {
             BackHandler { screen = "home" }
             PlanScreen(onDone = { screen = "home" })
         }
-        else -> HomeScreen(listenerOn, onPlan = { screen = "plan" })
+        else -> HomeScreen(listenerOn, listState, key, { key = it }, onPlan = { screen = "plan" })
     }
 }
 
 /* ---------------------------------------------------------------- Home */
 
 @Composable
-private fun HomeScreen(listenerOn: Boolean, onPlan: () -> Unit) {
+private fun HomeScreen(listenerOn: Boolean, listState: LazyListState, key: Int, setKey: (Int) -> Unit, onPlan: () -> Unit) {
     val ctx = LocalContext.current
     val txns by Store.txns.collectAsState()
     val plan by Store.plan.collectAsState()
+    val maybes by Store.maybes.collectAsState()
     val nowKey = monthKey(System.currentTimeMillis())
-    var key by remember { mutableIntStateOf(nowKey) }
+    var batteryHidden by remember { mutableStateOf(Store.flag(ctx, "battery_tip_hidden")) }
+    val pm = ctx.getSystemService(PowerManager::class.java)
+    val unrestricted = pm?.isIgnoringBatteryOptimizations(ctx.packageName) ?: true
     var editing by remember { mutableStateOf<Txn?>(null) }
     var adding by remember { mutableStateOf(false) }
 
@@ -114,19 +131,20 @@ private fun HomeScreen(listenerOn: Boolean, onPlan: () -> Unit) {
     ) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
+            state = listState,
             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Tally", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.app_name), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
                     IconButton(onClick = onPlan) { Icon(Icons.Default.Settings, "Monthly plan", tint = Ink) }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { key-- }) { Text("‹", fontSize = 24.sp, color = Ink) }
+                    TextButton(onClick = { setKey(key - 1) }) { Text("‹", fontSize = 24.sp, color = Ink) }
                     Text(monthName(key), Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    TextButton(onClick = { if (key < nowKey) key++ }, enabled = key < nowKey) { Text("›", fontSize = 24.sp) }
+                    TextButton(onClick = { if (key < nowKey) setKey(key + 1) }, enabled = key < nowKey) { Text("›", fontSize = 24.sp) }
                 }
             }
 
@@ -135,7 +153,7 @@ private fun HomeScreen(listenerOn: Boolean, onPlan: () -> Unit) {
                     Column {
                         Text("Turn on auto-tracking", fontWeight = FontWeight.Bold)
                         Text(
-                            "Allow Tally to read notifications so card payments from ADCB, Google Wallet and bank SMS are logged by themselves. " +
+                            "Allow Spent to read notifications so card payments from ADCB, Google Wallet and bank SMS are logged by themselves. " +
                                 "If Android says \"Restricted setting\": App info → ⋮ → Allow restricted settings, then try again.",
                             fontSize = 13.sp, color = Muted,
                         )
@@ -144,6 +162,29 @@ private fun HomeScreen(listenerOn: Boolean, onPlan: () -> Unit) {
                     }
                 }
             }
+
+            if (listenerOn && !unrestricted && !batteryHidden) item {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFE8F1EA)).padding(14.dp)) {
+                    Column {
+                        Text("Keep auto-tracking awake", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Battery savers can switch off notification reading, and payments are then missed. " +
+                                "Set Spent to \"Unrestricted\" / \"Don't optimise\" in battery settings. It still uses almost no battery: " +
+                                "it only wakes when a notification arrives.",
+                            fontSize = 13.sp, color = Muted,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                            }) { Text("Open settings") }
+                            TextButton(onClick = { Store.setFlag(ctx, "battery_tip_hidden"); batteryHidden = true }) { Text("Hide") }
+                        }
+                    }
+                }
+            }
+
+            if (maybes.isNotEmpty()) item { MaybeCard(maybes) }
 
             item { SummaryCard(plan, spent, left, if (key == nowKey) daysLeft else 0) }
             item { FixedCard(plan, month) }
@@ -169,6 +210,27 @@ private fun HomeScreen(listenerOn: Boolean, onPlan: () -> Unit) {
             onSave = { Store.upsert(ctx, it); adding = false; editing = null },
             onDelete = { Store.delete(ctx, it.id); editing = null },
         )
+    }
+}
+
+@Composable
+private fun MaybeCard(maybes: List<Txn>) {
+    val ctx = LocalContext.current
+    Section {
+        Text("Did you spend these?", fontWeight = FontWeight.Bold)
+        Text("Bank messages with an amount that didn't clearly say \"purchase\".", fontSize = 12.sp, color = Muted)
+        maybes.take(5).forEach { t ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("AED ${money(t.amount)}", fontWeight = FontWeight.SemiBold)
+                    Text((t.note.ifBlank { "Bank message" }) + " · " + dayFmt.format(Date(t.time)),
+                        fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = { Store.ignoreMaybe(ctx, t.id) }) { Text("No", color = Muted) }
+                Button(onClick = { Store.acceptMaybe(ctx, t) }) { Text("Add") }
+            }
+        }
+        if (maybes.size > 5) Text("+ ${maybes.size - 5} more", fontSize = 12.sp, color = Muted)
     }
 }
 
@@ -383,6 +445,38 @@ private fun PlanScreen(onDone: () -> Unit) {
             }
         }
         Button(onClick = { Store.setPlan(ctx, draft); onDone() }, modifier = Modifier.fillMaxWidth()) { Text("Save plan") }
+        BackupCard()
+    }
+}
+
+@Composable
+private fun BackupCard() {
+    val ctx = LocalContext.current
+    fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_LONG).show()
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Store.exportJson(ctx).toByteArray()) }
+        }.onSuccess { toast("Backup saved") }.onFailure { toast("Couldn't save the backup") }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val json = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+            Store.importJson(ctx, json)
+        }.onSuccess { toast("Restored: $it spends added") }.onFailure { toast("That file isn't a Spent backup") }
+    }
+    Section {
+        Text("Backup", fontWeight = FontWeight.Bold)
+        Text("Save all your spends and your plan to one file (Drive, Downloads…). Restore adds back anything missing; nothing is doubled.",
+            fontSize = 12.sp, color = Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                save.launch("spent-backup-$d.json")
+            }) { Text("Back up") }
+            OutlinedButton(onClick = { open.launch(arrayOf("application/json", "application/octet-stream", "*/*")) }) { Text("Restore") }
+        }
     }
 }
 

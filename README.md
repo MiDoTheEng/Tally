@@ -1,11 +1,13 @@
-# Tally
+# Spent (formerly Tally)
 
 Personal Android app to follow monthly spending.
 
 - Monthly plan: salary, fixed costs (rent, car loan, Egypt transfer) and spending limits per category.
 - Home: what's left to spend this month, a daily allowance, what you'd save, and each category's bar.
-- Card payments are logged by themselves from ADCB / Google Wallet / bank SMS notifications (turn on notification access once). The same purchase seen twice within 10 minutes counts once.
+- Card payments are logged by themselves from ADCB / Google Wallet / bank SMS notifications (turn on notification access once). The same purchase reported by two apps within 10 minutes counts once; two equal payments from the same app are both kept. Bank messages that only might be a spend wait under "Did you spend these?".
 - Add any cash spend with +. Tap a spend to fix its category; Tally remembers the shop next time.
 - Battery: no background service or polling — Android only wakes the app when a notification arrives.
 
 The APK is built by GitHub Actions on every push and published to the `latest` release.
+- Reliable tracking: if a battery saver disconnects notification reading, Spent rebinds and logs payments still in the notification shade; each notification is handled once, even across restarts; data is written immediately.
+- Backup / Restore (Monthly plan screen): one JSON file with all spends, the plan and learned shops.

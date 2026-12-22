@@ -27,19 +27,19 @@ jobs:
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk Tally.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Spent.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Tally.apk
-          path: Tally.apk
+          name: Spent.apk
+          path: Spent.apk
 
       - name: Publish to the "latest" release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Tally (latest build)
-          body: "Built from ${{ github.sha }}. Download Tally.apk on your phone and install it."
+          name: Spent (latest build)
+          body: "Built from ${{ github.sha }}. Download Spent.apk on your phone and install it."
           prerelease: false
           make_latest: true
-          files: Tally.apk
+          files: Spent.apk

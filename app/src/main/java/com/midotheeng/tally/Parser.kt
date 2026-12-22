@@ -39,18 +39,32 @@ object Parser {
         Regex("لدى\\s+(.+?)(?:\\s+في\\s|[.،,]|$)"),
     )
 
-    fun parse(pkg: String, title: String, text: String): Parsed? {
+    sealed interface Result {
+        /** Clearly a card payment: logged by itself. */
+        data class Spend(val parsed: Parsed) : Result
+        /** Has an amount but no spending word: shown for one tap to add or ignore, never lost. */
+        data class Maybe(val parsed: Parsed) : Result
+        object None : Result
+    }
+
+    private val balanceOnly = listOf("balance", "avl bal", "available", "رصيد")
+
+    fun parse(pkg: String, title: String, text: String): Result {
         val all = "$title\n$text"
         val low = all.lowercase()
-        if (skip.any { low.contains(it) }) return null
+        if (skip.any { low.contains(it) }) return Result.None
         val isWallet = pkg == WALLET
-        if (!isWallet && spendWords.none { low.contains(it) }) return null
+        val sure = isWallet || spendWords.any { low.contains(it) }
 
         val m1 = before.find(all)
         val m2 = after.find(all)
-        val m = listOfNotNull(m1, m2).minByOrNull { it.range.first } ?: return null
-        val amount = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
-        if (amount <= 0.0 || amount > 100_000) return null
+        val m = listOfNotNull(m1, m2).minByOrNull { it.range.first } ?: return Result.None
+        val amount = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: return Result.None
+        if (amount <= 0.0 || amount > 100_000) return Result.None
+        if (!sure && balanceOnly.any { low.contains(it) }) return Result.None
+        // Unsure ones only from a bank (app or SMS sender), so shop promos in SMS don't pile up.
+        if (!sure && !(pkg.lowercase().let { it.contains("adcb") || it.contains("bank") } ||
+                title.lowercase().let { it.contains("adcb") || it.contains("bank") || it.contains("card") })) return Result.None
 
         var merchant = ""
         for (r in merchantRes) {
@@ -63,6 +77,7 @@ object Parser {
         }
         merchant = merchant.replace(Regex("\\s+"), " ").take(40).trimEnd('.', ',', ' ')
         if (merchant.isNotEmpty()) merchant = merchant.lowercase().split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
-        return Parsed(amount, merchant, all.take(300))
+        val parsed = Parsed(amount, merchant, all.take(300))
+        return if (sure) Result.Spend(parsed) else Result.Maybe(parsed)
     }
 }
