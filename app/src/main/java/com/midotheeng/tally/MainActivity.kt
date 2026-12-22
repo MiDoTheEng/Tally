@@ -268,18 +268,22 @@ private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int) 
         Text("Spent ${money(spent)} of ${money(plan.spendTotal)}", fontSize = 13.sp, color = Muted)
         if (daysLeft > 0 && left > 0) {
             Text("≈ AED ${money(Math.floor(left / daysLeft))} a day for the $daysLeft days left", fontWeight = FontWeight.SemiBold)
-            Text("${money(left)} left ÷ $daysLeft days. Rent, car loan and Egypt transfer are already set aside.", fontSize = 12.sp, color = Muted)
+            Text("${money(left)} left ÷ $daysLeft days. Fixed costs, savings and investments are already set aside.", fontSize = 12.sp, color = Muted)
         }
         HorizontalDivider(color = Track)
-        val saved = plan.income - plan.fixedTotal - spent
+        val extra = plan.income - plan.fixedTotal - plan.goalTotal - spent
         Row { Text("Salary", Modifier.weight(1f), color = Muted); Text(money(plan.income)) }
         Row { Text("Fixed costs", Modifier.weight(1f), color = Muted); Text("− ${money(plan.fixedTotal)}") }
+        if (plan.goals.isNotEmpty()) Row { Text("Savings & investments", Modifier.weight(1f), color = Muted); Text("− ${money(plan.goalTotal)}") }
         Row { Text("Spent so far", Modifier.weight(1f), color = Muted); Text("− ${money(spent)}") }
         Row {
-            Text("Would save now", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            Text("AED ${money(saved)}", fontWeight = FontWeight.SemiBold, color = if (saved < plan.saveTarget) Warn else Ink)
+            Text("Extra left over", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Text("AED ${money(extra)}", fontWeight = FontWeight.SemiBold, color = if (extra < 0) Warn else Ink)
         }
-        Text("Goal: save AED ${money(plan.saveTarget)} this month", fontSize = 12.sp, color = Muted)
+        if (plan.goals.isNotEmpty()) Text(
+            "Setting aside AED ${money(plan.goalTotal)} a month: " + plan.goals.joinToString(" + ") { "${it.name} ${money(it.amount)}" },
+            fontSize = 12.sp, color = Muted,
+        )
     }
 }
 
@@ -295,7 +299,20 @@ private fun FixedCard(plan: Plan, month: List<Txn>) {
                 Text(money(f.amount), color = if (paid) Ink else Muted)
             }
         }
-        Text("Ticked when a payment for it is logged.", fontSize = 12.sp, color = Muted)
+        if (plan.goals.isNotEmpty()) {
+            HorizontalDivider(color = Track)
+            Text("Set aside every month", fontWeight = FontWeight.Bold)
+            plan.goals.forEach { g ->
+                val done = month.filter { it.category == g.name }.sumOf { it.amount }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (done >= g.amount - 0.5) "✓" else "○", color = if (done > 0) Ink else Muted, modifier = Modifier.width(22.dp))
+                    Text(g.name, Modifier.weight(1f))
+                    Text(if (done > 0 && done < g.amount - 0.5) "${money(done)} / ${money(g.amount)}" else money(g.amount),
+                        color = if (done > 0) Ink else Muted)
+                }
+            }
+        }
+        Text("Ticked when a payment or transfer for it is logged (add it with + if it's not automatic).", fontSize = 12.sp, color = Muted)
     }
 }
 
@@ -377,6 +394,12 @@ private fun TxnDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     plan.fixed.forEach { c -> FilterChip(selected = cat == c.name, onClick = { cat = c.name }, label = { Text(c.name) }) }
                 }
+                if (plan.goals.isNotEmpty()) {
+                    Text("Savings & investments", fontSize = 13.sp, color = Muted)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        plan.goals.forEach { c -> FilterChip(selected = cat == c.name, onClick = { cat = c.name }, label = { Text(c.name) }) }
+                    }
+                }
                 if (existing != null) {
                     Text(
                         dayFmt.format(Date(existing.time)) + if (existing.auto) " · logged from a notification" else "",
@@ -410,12 +433,13 @@ private fun PlanScreen(onDone: () -> Unit) {
     var income by remember { mutableStateOf(money(plan.income).replace(",", "")) }
     val fixed = remember { plan.fixed.map { EditLine(it.name, money(it.amount).replace(",", "")) }.toMutableStateList() }
     val cats = remember { plan.categories.map { EditLine(it.name, money(it.amount).replace(",", "")) }.toMutableStateList() }
+    val goals = remember { plan.goals.map { EditLine(it.name, money(it.amount).replace(",", "")) }.toMutableStateList() }
 
     fun lines(l: List<EditLine>) = l.mapNotNull { e ->
         val a = e.amount.toDoubleOrNull() ?: return@mapNotNull null
         e.name.trim().takeIf { it.isNotEmpty() }?.let { Line(it, a) }
     }
-    val draft = Plan(income.toDoubleOrNull() ?: 0.0, lines(fixed), lines(cats))
+    val draft = Plan(income.toDoubleOrNull() ?: 0.0, lines(fixed), lines(cats), lines(goals))
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
@@ -434,13 +458,15 @@ private fun PlanScreen(onDone: () -> Unit) {
             )
         }
         LinesEditor("Fixed every month", fixed)
+        LinesEditor("Set aside every month (savings, investments)", goals)
         LinesEditor("Spending limits", cats)
         Section {
             Row { Text("Salary", Modifier.weight(1f), color = Muted); Text(money(draft.income)) }
             Row { Text("Fixed", Modifier.weight(1f), color = Muted); Text("− ${money(draft.fixedTotal)}") }
+            Row { Text("Savings & investments", Modifier.weight(1f), color = Muted); Text("− ${money(draft.goalTotal)}") }
             Row { Text("Spending", Modifier.weight(1f), color = Muted); Text("− ${money(draft.spendTotal)}") }
             Row {
-                Text("Save each month", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                Text("Extra left each month", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                 Text("AED ${money(draft.saveTarget)}", fontWeight = FontWeight.Bold, color = if (draft.saveTarget < 0) Warn else Ink)
             }
         }

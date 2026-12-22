@@ -38,22 +38,32 @@ data class Txn(
 /** A name with a monthly amount: a fixed cost (rent, car loan) or a category limit. */
 data class Line(val name: String, val amount: Double)
 
-data class Plan(val income: Double, val fixed: List<Line>, val categories: List<Line>) {
+/** [goals]: money set aside every month (savings, investments). Taken off the top like fixed costs, never "spending". */
+data class Plan(val income: Double, val fixed: List<Line>, val categories: List<Line>, val goals: List<Line> = emptyList()) {
     val fixedTotal get() = fixed.sumOf { it.amount }
     val spendTotal get() = categories.sumOf { it.amount }
-    val saveTarget get() = income - fixedTotal - spendTotal
+    val goalTotal get() = goals.sumOf { it.amount }
+    /** What's left after fixed costs, savings/investments and spending limits: extra on top of the goals. */
+    val saveTarget get() = income - fixedTotal - goalTotal - spendTotal
 
-    fun isFixed(cat: String) = fixed.any { it.name == cat }
+    /** Fixed costs and set-aside goals: not counted as spending. */
+    fun isFixed(cat: String) = fixed.any { it.name == cat } || goals.any { it.name == cat }
 
     fun toJson() = JSONObject().apply {
         put("income", income)
         put("fixed", JSONArray().apply { fixed.forEach { put(JSONObject().put("n", it.name).put("a", it.amount)) } })
         put("cats", JSONArray().apply { categories.forEach { put(JSONObject().put("n", it.name).put("a", it.amount)) } })
+        put("goals", JSONArray().apply { goals.forEach { put(JSONObject().put("n", it.name).put("a", it.amount)) } })
     }
 
     companion object {
         private fun lines(a: JSONArray) = List(a.length()) { a.getJSONObject(it).let { o -> Line(o.getString("n"), o.getDouble("a")) } }
-        fun fromJson(o: JSONObject) = Plan(o.getDouble("income"), lines(o.getJSONArray("fixed")), lines(o.getJSONArray("cats")))
+        fun fromJson(o: JSONObject) = Plan(
+            o.getDouble("income"), lines(o.getJSONArray("fixed")), lines(o.getJSONArray("cats")),
+            o.optJSONArray("goals")?.let { lines(it) } ?: emptyList(),
+        )
+
+        val DEFAULT_GOALS = listOf(Line("Savings", 2000.0), Line("Investments", 500.0))
 
         /** Starting plan: salary, rent, car loan, money home. */
         val DEFAULT = Plan(
@@ -63,6 +73,7 @@ data class Plan(val income: Double, val fixed: List<Line>, val categories: List<
                 Line(FOOD, 1200.0), Line(TRANSPORT, 600.0), Line(PHONE, 200.0),
                 Line(CAR, 300.0), Line(SHOPPING, 500.0), Line(OTHER, 400.0),
             ),
+            goals = DEFAULT_GOALS,
         )
     }
 }
@@ -98,6 +109,14 @@ object Store {
             JSONArray(p.getString("txns", "[]")).let { a -> List(a.length()) { Txn.fromJson(a.getJSONObject(it)) } }
         }.getOrDefault(emptyList()).sortedByDescending { it.time }
         _plan.value = p.getString("plan", null)?.let { runCatching { Plan.fromJson(JSONObject(it)) }.getOrNull() } ?: Plan.DEFAULT
+        // One-time: add Savings 2,000 and Investments 500 to a plan saved before goals existed.
+        if (!p.getBoolean("goals_v1", false)) {
+            if (_plan.value.goals.isEmpty()) {
+                _plan.value = _plan.value.copy(goals = Plan.DEFAULT_GOALS)
+                p.edit().putString("plan", _plan.value.toJson().toString()).commit()
+            }
+            p.edit().putBoolean("goals_v1", true).commit()
+        }
         merchants = runCatching { JSONObject(p.getString("merchants", "{}")!!) }.getOrDefault(JSONObject())
         _maybes.value = runCatching {
             JSONArray(p.getString("maybes", "[]")).let { a -> List(a.length()) { Txn.fromJson(a.getJSONObject(it)) } }
@@ -254,7 +273,7 @@ object Store {
             if (plan.isFixed(saved) || plan.categories.any { it.name == saved }) return saved to true
         }
         // An amount equal to a fixed cost (e.g. the 807 car instalment) is that fixed cost.
-        plan.fixed.firstOrNull { abs(it.amount - p.amount) < 0.5 }?.let { return it.name to true }
+        (plan.fixed + plan.goals).firstOrNull { abs(it.amount - p.amount) < 0.5 }?.let { return it.name to true }
         val hay = (p.merchant + " " + p.text).lowercase()
         val rules = listOf(
             FOOD to listOf("carrefour", "lulu", "spinneys", "union coop", "coop", "waitrose", "choithrams", "grand", "supermarket",
