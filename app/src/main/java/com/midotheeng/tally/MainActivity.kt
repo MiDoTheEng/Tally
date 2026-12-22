@@ -153,7 +153,7 @@ private fun HomeScreen(listenerOn: Boolean, listState: LazyListState, key: Int, 
                     Column {
                         Text("Turn on auto-tracking", fontWeight = FontWeight.Bold)
                         Text(
-                            "Allow Spent to read notifications so card payments from ADCB, Google Wallet and bank SMS are logged by themselves. " +
+                            "Allow Spent to read notifications so card payments from ADCB, ADIB, Google Wallet and bank SMS are logged by themselves. " +
                                 "If Android says \"Restricted setting\": App info → ⋮ → Allow restricted settings, then try again.",
                             fontSize = 13.sp, color = Muted,
                         )

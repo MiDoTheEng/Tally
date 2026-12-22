@@ -9,11 +9,14 @@ object Parser {
     /** Apps whose notifications may carry a card payment. Anything else is ignored at once (cheap). */
     fun interesting(pkg: String): Boolean {
         val p = pkg.lowercase()
-        return p == WALLET ||
-            p.contains("adcb") || p.contains("bank") ||
+        return p == WALLET || isBank(p) ||
             p == "com.google.android.apps.messaging" || p == "com.samsung.android.messaging" ||
             p == "com.android.mms" || p.contains("sms") || p.contains("messag")
     }
+
+    /** UAE banks (app package or SMS sender name): ADCB, ADIB, FAB, Emirates NBD, Mashreq, DIB, RAKBANK, Wio… */
+    private val banks = listOf("adcb", "adib", "com.fab.", "emiratesnbd", "enbd", "mashreq", "dib", "rakbank", "wio", "bank")
+    private fun isBank(s: String) = s.lowercase().let { t -> banks.any { t.contains(it) } || t.trim() == "fab" }
 
     private const val CUR = "(?:(?<![A-Za-z])AED(?![A-Za-z])|(?<![A-Za-z])Dhs?\\.?(?![A-Za-z])|د\\.?\\s?إ|درهم)"
     private const val NUM = "([0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)"
@@ -63,8 +66,7 @@ object Parser {
         if (amount <= 0.0 || amount > 100_000) return Result.None
         if (!sure && balanceOnly.any { low.contains(it) }) return Result.None
         // Unsure ones only from a bank (app or SMS sender), so shop promos in SMS don't pile up.
-        if (!sure && !(pkg.lowercase().let { it.contains("adcb") || it.contains("bank") } ||
-                title.lowercase().let { it.contains("adcb") || it.contains("bank") || it.contains("card") })) return Result.None
+        if (!sure && !(isBank(pkg) || isBank(title) || title.lowercase().contains("card"))) return Result.None
 
         var merchant = ""
         for (r in merchantRes) {
