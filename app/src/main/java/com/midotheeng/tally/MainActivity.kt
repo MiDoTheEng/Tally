@@ -88,6 +88,7 @@ private fun App(listenerOn: Boolean) {
     var screen by rememberSaveable { mutableStateOf("home") }
     // Kept here so going to the plan and back returns to the same month and scroll position.
     val listState = rememberLazyListState()
+    val investState = rememberLazyListState()
     val nowKey = monthKey(System.currentTimeMillis())
     var key by rememberSaveable { mutableIntStateOf(nowKey) }
     when (screen) {
@@ -95,14 +96,21 @@ private fun App(listenerOn: Boolean) {
             BackHandler { screen = "home" }
             PlanScreen(onDone = { screen = "home" })
         }
-        else -> HomeScreen(listenerOn, listState, key, { key = it }, onPlan = { screen = "plan" })
+        "invest" -> {
+            BackHandler { screen = "home" }
+            InvestScreen(investState, onBack = { screen = "home" })
+        }
+        else -> HomeScreen(listenerOn, listState, key, { key = it }, onPlan = { screen = "plan" }, onInvest = { screen = "invest" })
     }
 }
 
 /* ---------------------------------------------------------------- Home */
 
 @Composable
-private fun HomeScreen(listenerOn: Boolean, listState: LazyListState, key: Int, setKey: (Int) -> Unit, onPlan: () -> Unit) {
+private fun HomeScreen(
+    listenerOn: Boolean, listState: LazyListState, key: Int, setKey: (Int) -> Unit,
+    onPlan: () -> Unit, onInvest: () -> Unit,
+) {
     val ctx = LocalContext.current
     val txns by Store.txns.collectAsState()
     val plan by Store.plan.collectAsState()
@@ -111,6 +119,9 @@ private fun HomeScreen(listenerOn: Boolean, listState: LazyListState, key: Int, 
     var batteryHidden by remember { mutableStateOf(Store.flag(ctx, "battery_tip_hidden")) }
     val pm = ctx.getSystemService(PowerManager::class.java)
     val unrestricted = pm?.isIgnoringBatteryOptimizations(ctx.packageName) ?: true
+    val spendsPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) savePdf(ctx, uri) { Reports.spends(key, Store.plan.value, Store.txns.value) }
+    }
     var editing by remember { mutableStateOf<Txn?>(null) }
     var adding by remember { mutableStateOf(false) }
 
@@ -138,6 +149,9 @@ private fun HomeScreen(listenerOn: Boolean, listState: LazyListState, key: Int, 
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.app_name), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        spendsPdf.launch("spends-" + Reports.monthLabel(key).lowercase().replace(" ", "-") + ".pdf")
+                    }) { Text("PDF", color = Ink, fontWeight = FontWeight.SemiBold) }
                     IconButton(onClick = onPlan) { Icon(Icons.Default.Settings, "Monthly plan", tint = Ink) }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -188,6 +202,7 @@ private fun HomeScreen(listenerOn: Boolean, listState: LazyListState, key: Int, 
 
             item { SummaryCard(plan, spent, left, if (key == nowKey) daysLeft else 0) }
             item { FixedCard(plan, month) }
+            item { InvestCard(plan, txns, onInvest) }
             item { CategoriesCard(plan, variable) }
 
             val review = month.count { it.review }
@@ -364,16 +379,17 @@ private fun TxnRow(t: Txn, onClick: () -> Unit) {
 private fun TxnDialog(
     existing: Txn?, plan: Plan, defaultTime: Long,
     onDismiss: () -> Unit, onSave: (Txn) -> Unit, onDelete: (Txn) -> Unit,
+    defaultCat: String? = null, title: String? = null,
 ) {
     var amount by remember { mutableStateOf(existing?.amount?.let { money(it).replace(",", "") } ?: "") }
     var note by remember { mutableStateOf(existing?.note ?: "") }
-    var cat by remember { mutableStateOf(existing?.category ?: plan.categories.firstOrNull()?.name ?: OTHER) }
+    var cat by remember { mutableStateOf(existing?.category ?: defaultCat ?: plan.categories.firstOrNull()?.name ?: OTHER) }
     val value = amount.replace(",", "").toDoubleOrNull()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Card,
-        title = { Text(if (existing == null) "Add a spend" else "Spend") },
+        title = { Text(title ?: if (existing == null) "Add a spend" else "Spend") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -521,5 +537,115 @@ private fun LinesEditor(title: String, list: MutableList<EditLine>) {
             }
         }
         TextButton(onClick = { list.add(EditLine("", "")) }) { Text("+ Add") }
+    }
+}
+
+/* ---------------------------------------------------------------- Investments */
+
+private fun savePdf(ctx: android.content.Context, uri: android.net.Uri, make: () -> ByteArray) {
+    runCatching {
+        val bytes = make()
+        ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) }
+    }.onSuccess { Toast.makeText(ctx, "PDF saved", Toast.LENGTH_SHORT).show() }
+        .onFailure { Toast.makeText(ctx, "Couldn't make the PDF", Toast.LENGTH_LONG).show() }
+}
+
+@Composable
+private fun InvestCard(plan: Plan, txns: List<Txn>, onOpen: () -> Unit) {
+    val inv = txns.filter { isInvest(it.category, plan) }
+    val total = inv.sumOf { it.amount }
+    val nowKey = monthKey(System.currentTimeMillis())
+    val thisMonth = inv.filter { monthKey(it.time) == nowKey }.sumOf { it.amount }
+    val goal = plan.goals.firstOrNull { isInvest(it.name, plan) }?.amount ?: 0.0
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable(onClick = onOpen).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Investments", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("Open ›", color = Ink, fontWeight = FontWeight.SemiBold)
+        }
+        Text("AED ${money(total)}", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text("Invested in total" + if (goal > 0) " · this month ${money(thisMonth)} of ${money(goal)}" else "",
+            fontSize = 13.sp, color = Muted)
+    }
+}
+
+@Composable
+private fun InvestScreen(listState: LazyListState, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val txns by Store.txns.collectAsState()
+    val plan by Store.plan.collectAsState()
+    val name = plan.investName()
+    val inv = txns.filter { isInvest(it.category, plan) }   // newest first
+    val total = inv.sumOf { it.amount }
+    val nowKey = monthKey(System.currentTimeMillis())
+    val thisMonth = inv.filter { monthKey(it.time) == nowKey }.sumOf { it.amount }
+    val goal = plan.goals.firstOrNull { isInvest(it.name, plan) }?.amount ?: 0.0
+    var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Txn?>(null) }
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) savePdf(ctx, uri) { Reports.investments(Store.plan.value, Store.txns.value) }
+    }
+
+    Scaffold(
+        containerColor = Paper,
+        floatingActionButton = {
+            FloatingActionButton(onClick = { adding = true }, containerColor = Ink, contentColor = Color.White) {
+                Icon(Icons.Default.Add, contentDescription = "Add investment")
+            }
+        },
+    ) { pad ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(pad),
+            state = listState,
+            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Investments", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        pdf.launch("investments-$d.pdf")
+                    }) { Text("PDF", color = Ink, fontWeight = FontWeight.SemiBold) }
+                    TextButton(onClick = onBack) { Text("Back") }
+                }
+            }
+            item {
+                Section {
+                    Text("Total invested", color = Muted, fontSize = 13.sp)
+                    Text("AED ${money(total)}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    if (goal > 0) {
+                        Bar((thisMonth / goal).toFloat(), false)
+                        Text("This month: ${money(thisMonth)} of ${money(goal)}", fontSize = 13.sp, color = Muted)
+                    }
+                    if (inv.isNotEmpty()) Text(
+                        "${inv.size} payments since " + SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(inv.last().time)),
+                        fontSize = 12.sp, color = Muted,
+                    )
+                }
+            }
+            if (inv.isEmpty()) item { Text("Nothing yet. Tap + to add money you invested.", color = Muted) }
+            inv.groupBy { monthKey(it.time) }.forEach { (k, list) ->
+                item(key = "m$k") {
+                    Row(Modifier.padding(top = 4.dp)) {
+                        Text(Reports.monthLabel(k), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(money(list.sumOf { it.amount }), color = Muted)
+                    }
+                }
+                items(list, key = { it.id }) { t -> TxnRow(t) { editing = t } }
+            }
+        }
+    }
+
+    if (adding || editing != null) {
+        TxnDialog(
+            existing = editing, plan = plan, defaultTime = System.currentTimeMillis(),
+            onDismiss = { adding = false; editing = null },
+            onSave = { Store.upsert(ctx, it); adding = false; editing = null },
+            onDelete = { Store.delete(ctx, it.id); editing = null },
+            defaultCat = name, title = if (editing == null) "Add investment" else "Investment",
+        )
     }
 }

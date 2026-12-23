@@ -11,3 +11,5 @@ Personal Android app to follow monthly spending.
 The APK is built by GitHub Actions on every push and published to the `latest` release.
 - Reliable tracking: if a battery saver disconnects notification reading, Spent rebinds and logs payments still in the notification shade; each notification is handled once, even across restarts; data is written immediately.
 - Backup / Restore (Monthly plan screen): one JSON file with all spends, the plan and learned shops.
+- Investments: own screen with the total invested since the start, each month's amount and every payment; add any amount by hand with +.
+- PDFs: "PDF" on the home screen saves the shown month's spends; "PDF" on Investments saves all invested money. Made on the phone, no internet.

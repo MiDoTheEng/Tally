@@ -47,7 +47,10 @@ data class Plan(val income: Double, val fixed: List<Line>, val categories: List<
     val saveTarget get() = income - fixedTotal - goalTotal - spendTotal
 
     /** Fixed costs and set-aside goals: not counted as spending. */
-    fun isFixed(cat: String) = fixed.any { it.name == cat } || goals.any { it.name == cat }
+    fun isFixed(cat: String) = fixed.any { it.name == cat } || goals.any { it.name == cat } || cat.lowercase().contains("invest")
+
+    /** The category investments are logged under ("Investments" unless renamed in the plan). */
+    fun investName() = goals.firstOrNull { it.name.lowercase().contains("invest") }?.name ?: "Investments"
 
     fun toJson() = JSONObject().apply {
         put("income", income)
@@ -84,6 +87,8 @@ const val PHONE = "Phone & internet"
 const val CAR = "Car upkeep"
 const val SHOPPING = "Shopping"
 const val OTHER = "Other"
+
+fun isInvest(cat: String, plan: Plan) = cat == plan.investName() || cat.lowercase().contains("invest")
 
 fun monthKey(t: Long): Int = Calendar.getInstance().run { timeInMillis = t; get(Calendar.YEAR) * 12 + get(Calendar.MONTH) }
 
