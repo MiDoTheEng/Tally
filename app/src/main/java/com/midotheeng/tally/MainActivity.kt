@@ -318,7 +318,7 @@ private fun FixedCard(plan: Plan, month: List<Txn>) {
             HorizontalDivider(color = Track)
             Text("Set aside every month", fontWeight = FontWeight.Bold)
             plan.goals.forEach { g ->
-                val done = month.filter { it.category == g.name }.sumOf { it.amount }
+                val done = month.filter { it.category == g.name && it.isAed }.sumOf { it.amount }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (done >= g.amount - 0.5) "✓" else "○", color = if (done > 0) Ink else Muted, modifier = Modifier.width(22.dp))
                     Text(g.name, Modifier.weight(1f))
@@ -553,9 +553,8 @@ private fun savePdf(ctx: android.content.Context, uri: android.net.Uri, make: ()
 @Composable
 private fun InvestCard(plan: Plan, txns: List<Txn>, onOpen: () -> Unit) {
     val inv = txns.filter { isInvest(it.category, plan) }
-    val total = inv.sumOf { it.amount }
     val nowKey = monthKey(System.currentTimeMillis())
-    val thisMonth = inv.filter { monthKey(it.time) == nowKey }.sumOf { it.amount }
+    val thisMonth = inv.filter { monthKey(it.time) == nowKey && it.isAed }.sumOf { it.amount }
     val goal = plan.goals.firstOrNull { isInvest(it.name, plan) }?.amount ?: 0.0
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable(onClick = onOpen).padding(16.dp),
@@ -565,8 +564,12 @@ private fun InvestCard(plan: Plan, txns: List<Txn>, onOpen: () -> Unit) {
             Text("Investments", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("Open ›", color = Ink, fontWeight = FontWeight.SemiBold)
         }
-        Text("AED ${money(total)}", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Text("Invested in total" + if (goal > 0) " · this month ${money(thisMonth)} of ${money(goal)}" else "",
+        val totals = investTotals(inv)
+        if (totals.isEmpty()) Text("AED 0", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
+        totals.forEach { (co, cu, v) ->
+            Text("${flag(co)}  ${curMoney(cu, v)}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+        }
+        Text("Invested in total" + if (goal > 0) " · this month AED ${money(thisMonth)} of ${money(goal)}" else "",
             fontSize = 13.sp, color = Muted)
     }
 }
@@ -578,9 +581,8 @@ private fun InvestScreen(listState: LazyListState, onBack: () -> Unit) {
     val plan by Store.plan.collectAsState()
     val name = plan.investName()
     val inv = txns.filter { isInvest(it.category, plan) }   // newest first
-    val total = inv.sumOf { it.amount }
     val nowKey = monthKey(System.currentTimeMillis())
-    val thisMonth = inv.filter { monthKey(it.time) == nowKey }.sumOf { it.amount }
+    val thisMonth = inv.filter { monthKey(it.time) == nowKey && it.isAed }.sumOf { it.amount }
     val goal = plan.goals.firstOrNull { isInvest(it.name, plan) }?.amount ?: 0.0
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Txn?>(null) }
@@ -615,10 +617,21 @@ private fun InvestScreen(listState: LazyListState, onBack: () -> Unit) {
             item {
                 Section {
                     Text("Total invested", color = Muted, fontSize = 13.sp)
-                    Text("AED ${money(total)}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    val totals = investTotals(inv)
+                    if (totals.isEmpty()) Text("AED 0", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    totals.forEach { (co, cu, v) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(flag(co), fontSize = 26.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(curMoney(cu, v), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
+                                Text("in ${countryName(co)}", fontSize = 12.sp, color = Muted)
+                            }
+                        }
+                    }
                     if (goal > 0) {
                         Bar((thisMonth / goal).toFloat(), false)
-                        Text("This month: ${money(thisMonth)} of ${money(goal)}", fontSize = 13.sp, color = Muted)
+                        Text("This month: AED ${money(thisMonth)} of ${money(goal)} (AED payments count toward the goal)", fontSize = 13.sp, color = Muted)
                     }
                     if (inv.isNotEmpty()) Text(
                         "${inv.size} payments since " + SimpleDateFormat("d MMM yyyy", Locale.US).format(Date(inv.last().time)),
@@ -631,21 +644,106 @@ private fun InvestScreen(listState: LazyListState, onBack: () -> Unit) {
                 item(key = "m$k") {
                     Row(Modifier.padding(top = 4.dp)) {
                         Text(Reports.monthLabel(k), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(money(list.sumOf { it.amount }), color = Muted)
+                        Text(investTotals(list).joinToString(" · ") { (_, cu, v) -> curMoney(cu, v) }, color = Muted)
                     }
                 }
-                items(list, key = { it.id }) { t -> TxnRow(t) { editing = t } }
+                items(list, key = { it.id }) { t -> InvestRow(t) { editing = t } }
             }
         }
     }
 
     if (adding || editing != null) {
-        TxnDialog(
-            existing = editing, plan = plan, defaultTime = System.currentTimeMillis(),
+        InvestDialog(
+            existing = editing, category = name,
             onDismiss = { adding = false; editing = null },
             onSave = { Store.upsert(ctx, it); adding = false; editing = null },
             onDelete = { Store.delete(ctx, it.id); editing = null },
-            defaultCat = name, title = if (editing == null) "Add investment" else "Investment",
         )
     }
+}
+
+@Composable
+private fun InvestRow(t: Txn, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).clickable(onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(flag(t.country), fontSize = 22.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.note.ifBlank { countryName(t.country) }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(dayFmt.format(Date(t.time)), fontSize = 12.sp, color = Muted)
+        }
+        Text(curMoney(t.cur, t.amount), fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Pick the country (flag menu), type the amount, pick AED or LE. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InvestDialog(existing: Txn?, category: String, onDismiss: () -> Unit, onSave: (Txn) -> Unit, onDelete: (Txn) -> Unit) {
+    var country by remember { mutableStateOf(existing?.country ?: "AE") }
+    var cur by remember { mutableStateOf(existing?.cur ?: "AED") }
+    var amount by remember { mutableStateOf(existing?.amount?.let { money(it).replace(",", "") } ?: "") }
+    var note by remember { mutableStateOf(existing?.note ?: "") }
+    var menu by remember { mutableStateOf(false) }
+    val value = amount.replace(",", "").toDoubleOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Card,
+        title = { Text(if (existing == null) "Add investment" else "Investment") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Where", fontSize = 13.sp, color = Muted)
+                Box {
+                    OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${flag(country)}  ${countryName(country)}", fontSize = 18.sp, modifier = Modifier.weight(1f))
+                        Text("▾", color = Muted)
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        listOf("AE", "EG").forEach { c ->
+                            DropdownMenuItem(
+                                text = { Text("${flag(c)}  ${countryName(c)}", fontSize = 18.sp) },
+                                onClick = {
+                                    // Currency follows the country; it can still be changed below.
+                                    if (c != country) cur = if (c == "EG") "EGP" else "AED"
+                                    country = c; menu = false
+                                },
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = amount, onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Amount") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Currency", fontSize = 13.sp, color = Muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = cur == "AED", onClick = { cur = "AED" }, label = { Text("AED") })
+                    FilterChip(selected = cur == "EGP", onClick = { cur = "EGP" }, label = { Text("LE (Egyptian pound)") })
+                }
+                OutlinedTextField(
+                    value = note, onValueChange = { note = it }, label = { Text("Into what (optional) — gold, stocks…") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                if (existing != null) {
+                    Text(dayFmt.format(Date(existing.time)), fontSize = 12.sp, color = Muted)
+                    TextButton(onClick = { onDelete(existing) }) { Text("Delete", color = Warn) }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = value != null && value > 0, onClick = {
+                val v = value ?: return@Button
+                onSave(
+                    existing?.copy(amount = v, note = note.trim(), country = country, cur = cur, review = false)
+                        ?: Txn(amount = v, note = note.trim(), category = category, country = country, cur = cur)
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

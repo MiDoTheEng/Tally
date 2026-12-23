@@ -20,10 +20,17 @@ data class Txn(
     val review: Boolean = false,
     /** App the notification came from (auto spends only). */
     val src: String = "",
+    /** Investments: "AE" (UAE) or "EG" (Egypt). */
+    val country: String = "AE",
+    /** "AED" or "EGP" (LE). Spends are always AED. */
+    val cur: String = "AED",
 ) {
+    val isAed get() = cur.isBlank() || cur == "AED"
+
     fun toJson() = JSONObject().apply {
         put("id", id); put("a", amount); put("c", category); put("n", note)
         put("t", time); put("auto", auto); put("r", review); put("s", src)
+        put("co", country); put("cu", cur)
     }
 
     companion object {
@@ -31,6 +38,7 @@ data class Txn(
             id = o.getString("id"), amount = o.getDouble("a"), category = o.getString("c"),
             note = o.optString("n"), time = o.getLong("t"),
             auto = o.optBoolean("auto"), review = o.optBoolean("r"), src = o.optString("s"),
+            country = o.optString("co", "AE").ifBlank { "AE" }, cur = o.optString("cu", "AED").ifBlank { "AED" },
         )
     }
 }
@@ -89,6 +97,17 @@ const val SHOPPING = "Shopping"
 const val OTHER = "Other"
 
 fun isInvest(cat: String, plan: Plan) = cat == plan.investName() || cat.lowercase().contains("invest")
+
+fun flag(country: String) = if (country == "EG") "🇪🇬" else "🇦🇪"
+fun countryName(country: String) = if (country == "EG") "Egypt" else "UAE"
+fun curLabel(cur: String) = if (cur == "EGP") "LE" else "AED"
+fun curMoney(cur: String, v: Double) = "${curLabel(cur)} ${money(v)}"
+
+/** Totals per (country, currency), UAE/AED first. Never adds AED and LE together. */
+fun investTotals(inv: List<Txn>): List<Triple<String, String, Double>> =
+    inv.groupBy { it.country to it.cur }
+        .map { (k, l) -> Triple(k.first, k.second, l.sumOf { it.amount }) }
+        .sortedWith(compareBy({ it.first != "AE" }, { it.second != "AED" }))
 
 fun monthKey(t: Long): Int = Calendar.getInstance().run { timeInMillis = t; get(Calendar.YEAR) * 12 + get(Calendar.MONTH) }
 

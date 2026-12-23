@@ -24,7 +24,7 @@ object Reports {
         val month = all.filter { monthKey(it.time) == key }.sortedBy { it.time }
         val variable = month.filterNot { plan.isFixed(it.category) }
         val fixedPaid = month.filter { c -> plan.fixed.any { it.name == c.category } }.sumOf { it.amount }
-        val setAside = month.filter { c -> plan.goals.any { it.name == c.category } || isInvest(c.category, plan) }.sumOf { it.amount }
+        val setAside = month.filter { c -> c.isAed && (plan.goals.any { it.name == c.category } || isInvest(c.category, plan)) }.sumOf { it.amount }
         val spent = variable.sumOf { it.amount }
 
         val w = Writer()
@@ -49,33 +49,36 @@ object Reports {
         w.gap(10)
         w.heading("Every entry (${month.size})")
         w.tableHead("Date", "Where / what", "Category", "AED")
-        month.forEach { t -> w.tableRow(dayShort.format(Date(t.time)), t.note.ifBlank { "—" }, t.category, money(t.amount)) }
+        month.forEach { t ->
+            w.tableRow(dayShort.format(Date(t.time)), t.note.ifBlank { "—" }, t.category,
+                if (t.isAed) money(t.amount) else curMoney(t.cur, t.amount))
+        }
         w.line()
-        w.pair("Total of all entries", money(month.sumOf { it.amount }), bold = true)
+        w.pair("Total of all AED entries", money(month.filter { it.isAed }.sumOf { it.amount }), bold = true)
         return w.finish()
     }
 
     fun investments(plan: Plan, all: List<Txn>): ByteArray {
         val inv = all.filter { isInvest(it.category, plan) }.sortedBy { it.time }
-        val total = inv.sumOf { it.amount }
         val w = Writer()
         w.title("Investments")
-        w.small("Made ${day.format(Date())} by Spent")
+        w.small("Made ${day.format(Date())} by Spent · AED and LE are kept separate, never added together")
         w.gap(10)
-        w.pair("Total invested", "AED ${money(total)}", bold = true)
+        w.heading("Total invested")
+        investTotals(inv).forEach { (co, cu, v) -> w.pair("${countryName(co)} (${curLabel(cu)})", curMoney(cu, v), bold = true) }
         if (inv.isNotEmpty()) w.pair("Since", day.format(Date(inv.first().time)))
         w.pair("Number of payments", inv.size.toString())
-        plan.goals.firstOrNull { isInvest(it.name, plan) }?.let { w.pair("Monthly goal", money(it.amount)) }
+        plan.goals.firstOrNull { isInvest(it.name, plan) }?.let { w.pair("Monthly goal", "AED ${money(it.amount)}") }
         w.gap(10)
         w.heading("By month")
-        inv.groupBy { monthKey(it.time) }.toSortedMap().forEach { (k, l) -> w.pair(monthLabel(k), money(l.sumOf { it.amount })) }
+        inv.groupBy { monthKey(it.time) }.toSortedMap().forEach { (k, l) ->
+            w.pair(monthLabel(k), investTotals(l).joinToString("  ·  ") { (co, cu, v) -> "${countryName(co)} ${curMoney(cu, v)}" })
+        }
         w.gap(10)
         w.heading("Every payment")
-        w.tableHead("Date", "Into / note", "", "AED")
-        var running = 0.0
+        w.tableHead("Date", "Into / note", "Country", "Amount")
         inv.forEach { t ->
-            running += t.amount
-            w.tableRow(day.format(Date(t.time)), t.note.ifBlank { "—" }, "total ${money(running)}", money(t.amount))
+            w.tableRow(day.format(Date(t.time)), t.note.ifBlank { "—" }, countryName(t.country), curMoney(t.cur, t.amount))
         }
         return w.finish()
     }
