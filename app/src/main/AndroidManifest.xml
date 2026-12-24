@@ -17,20 +17,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Investments on their own: a second home-screen icon, its own task in recents. -->
-        <activity
-            android:name=".InvestActivity"
-            android:exported="true"
-            android:label="@string/invest_name"
-            android:icon="@mipmap/ic_invest"
-            android:taskAffinity="com.midotheeng.tally.invest"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
         <!-- Reads bank / Wallet / SMS notifications to log spending. Event-driven: no polling, no wake locks. -->
         <service
             android:name=".SpendListener"

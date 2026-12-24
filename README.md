@@ -13,4 +13,4 @@ The APK is built by GitHub Actions on every push and published to the `latest` r
 - Backup / Restore (Monthly plan screen): one JSON file with all spends, the plan and learned shops.
 - Investments: own screen with the total invested since the start, each month's amount and every payment; add any amount by hand with +.
 - PDFs: "PDF" on the home screen saves the shown month's spends; "PDF" on Investments saves all invested money. Made on the phone, no internet.
-- Investments are independent: their own list (moved out of spends on first launch), their own "Investments" home-screen icon, put in / took out, type (gold, stocks, National Bonds…), UAE or Egypt, AED or LE, any past date, and their own PDF.
+- Investments are independent: their own list (moved out of spends on first launch), put in / took out, type (gold, stocks, National Bonds…), UAE or Egypt, AED or LE, any past date, and their own PDF.

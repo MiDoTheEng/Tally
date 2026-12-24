@@ -66,21 +66,6 @@ private fun SpentTheme(content: @Composable () -> Unit) {
     ) { Surface(Modifier.fillMaxSize(), color = Paper, content = content) }
 }
 
-/** Investments on their own: a separate home-screen icon that opens straight into them. */
-class InvestActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        Store.load(this)
-        setContent {
-            SpentTheme {
-                val state = rememberLazyListState()
-                InvestScreen(state, onBack = null)
-            }
-        }
-    }
-}
-
 class MainActivity : ComponentActivity() {
     private val listenerOn = mutableStateOf(false)
 
@@ -585,13 +570,12 @@ private fun InvestCard(onOpen: () -> Unit) {
         totals.forEach { (co, cu, v) ->
             Text("${flag(co)}  ${curMoney(cu, v)}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
         }
-        Text("Kept separate from spending · also has its own icon", fontSize = 12.sp, color = Muted)
+        Text("Kept separate from spending", fontSize = 12.sp, color = Muted)
     }
 }
 
 private val dateOnly = SimpleDateFormat("d MMM yyyy", Locale.US)
 
-/** [onBack] null = opened from its own icon (system Back closes it). */
 @Composable
 private fun InvestScreen(listState: LazyListState, onBack: (() -> Unit)?) {
     val ctx = LocalContext.current
