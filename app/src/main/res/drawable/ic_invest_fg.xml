@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Three rising gold bars with an up arrow -->
+    <path android:fillColor="#E8B931" android:pathData="M33,60h10v16h-10z" />
+    <path android:fillColor="#F2C94C" android:pathData="M49,50h10v26h-10z" />
+    <path android:fillColor="#F6D365" android:pathData="M65,40h10v36h-10z" />
+    <path android:strokeColor="#E4F5E8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000" android:pathData="M32,52L48,40L58,46L74,32" />
+    <path android:fillColor="#E4F5E8" android:pathData="M68,28L80,27L77,39Z" />
+</vector>

@@ -20,11 +20,12 @@ object Reports {
         return SimpleDateFormat("MMMM yyyy", Locale.US).format(c.time)
     }
 
-    fun spends(key: Int, plan: Plan, all: List<Txn>): ByteArray {
+    fun spends(key: Int, plan: Plan, all: List<Txn>, invs: List<Inv> = emptyList()): ByteArray {
         val month = all.filter { monthKey(it.time) == key }.sortedBy { it.time }
         val variable = month.filterNot { plan.isFixed(it.category) }
         val fixedPaid = month.filter { c -> plan.fixed.any { it.name == c.category } }.sumOf { it.amount }
-        val setAside = month.filter { c -> c.isAed && (plan.goals.any { it.name == c.category } || isInvest(c.category, plan)) }.sumOf { it.amount }
+        val setAside = month.filter { c -> c.isAed && plan.goals.any { it.name == c.category } }.sumOf { it.amount } +
+            invs.filter { monthKey(it.time) == key && it.cur == "AED" }.sumOf { it.signed }
         val spent = variable.sumOf { it.amount }
 
         val w = Writer()
@@ -58,27 +59,31 @@ object Reports {
         return w.finish()
     }
 
-    fun investments(plan: Plan, all: List<Txn>): ByteArray {
-        val inv = all.filter { isInvest(it.category, plan) }.sortedBy { it.time }
+    fun investments(all: List<Inv>): ByteArray {
+        val inv = all.sortedBy { it.time }
         val w = Writer()
         w.title("Investments")
         w.small("Made ${day.format(Date())} by Spent · AED and LE are kept separate, never added together")
         w.gap(10)
-        w.heading("Total invested")
+        w.heading("Total invested now (put in − taken out)")
         investTotals(inv).forEach { (co, cu, v) -> w.pair("${countryName(co)} (${curLabel(cu)})", curMoney(cu, v), bold = true) }
         if (inv.isNotEmpty()) w.pair("Since", day.format(Date(inv.first().time)))
-        w.pair("Number of payments", inv.size.toString())
-        plan.goals.firstOrNull { isInvest(it.name, plan) }?.let { w.pair("Monthly goal", "AED ${money(it.amount)}") }
+        w.pair("Entries", inv.size.toString())
         w.gap(10)
-        w.heading("By month")
-        inv.groupBy { monthKey(it.time) }.toSortedMap().forEach { (k, l) ->
-            w.pair(monthLabel(k), investTotals(l).joinToString("  ·  ") { (co, cu, v) -> "${countryName(co)} ${curMoney(cu, v)}" })
+        w.heading("By type")
+        kindTotals(inv).forEach { (k, cu, v) -> w.pair(k, curMoney(cu, v)) }
+        w.gap(10)
+        w.heading("By year")
+        inv.groupBy { Calendar.getInstance().apply { timeInMillis = it.time }.get(Calendar.YEAR) }.toSortedMap().forEach { (y, l) ->
+            w.pair(y.toString(), investTotals(l).joinToString("  ·  ") { (co, cu, v) -> "${countryName(co)} ${curMoney(cu, v)}" })
         }
         w.gap(10)
-        w.heading("Every payment")
-        w.tableHead("Date", "Into / note", "Country", "Amount")
-        inv.forEach { t ->
-            w.tableRow(day.format(Date(t.time)), t.note.ifBlank { "—" }, countryName(t.country), curMoney(t.cur, t.amount))
+        w.heading("Every entry")
+        w.tableHead("Date", "Type / note", "Country", "Amount")
+        inv.forEach { i ->
+            val what = i.kind + if (i.note.isNotBlank()) " · ${i.note}" else ""
+            w.tableRow(day.format(Date(i.time)), what, countryName(i.country),
+                (if (i.out) "− " else "+ ") + curMoney(i.cur, i.amount), red = i.out)
         }
         return w.finish()
     }
@@ -145,13 +150,13 @@ object Reports {
             y += 6; c.drawLine(left, y, right, y, p(1f, color = Color.LTGRAY)); y += 12
         }
 
-        fun tableRow(a: String, b: String, cc: String, d: String) {
+        fun tableRow(a: String, b: String, cc: String, d: String, red: Boolean = false) {
             need(15f)
             val pt = p(10f)
             c.drawText(fit(a, 95f, pt), left, y, pt)
             c.drawText(fit(b, 200f, pt), 140f, y, pt)
             c.drawText(fit(cc, 140f, p(10f, color = Color.DKGRAY)), 350f, y, p(10f, color = Color.DKGRAY))
-            c.drawText(d, right, y, p(10f, align = Paint.Align.RIGHT))
+            c.drawText(d, right, y, p(10f, color = if (red) Color.rgb(0xB4, 0x23, 0x18) else Color.BLACK, align = Paint.Align.RIGHT))
             y += 15
         }
 

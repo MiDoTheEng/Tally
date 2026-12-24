@@ -103,11 +103,6 @@ fun countryName(country: String) = if (country == "EG") "Egypt" else "UAE"
 fun curLabel(cur: String) = if (cur == "EGP") "LE" else "AED"
 fun curMoney(cur: String, v: Double) = "${curLabel(cur)} ${money(v)}"
 
-/** Totals per (country, currency), UAE/AED first. Never adds AED and LE together. */
-fun investTotals(inv: List<Txn>): List<Triple<String, String, Double>> =
-    inv.groupBy { it.country to it.cur }
-        .map { (k, l) -> Triple(k.first, k.second, l.sumOf { it.amount }) }
-        .sortedWith(compareBy({ it.first != "AE" }, { it.second != "AED" }))
 
 fun monthKey(t: Long): Int = Calendar.getInstance().run { timeInMillis = t; get(Calendar.YEAR) * 12 + get(Calendar.MONTH) }
 
@@ -117,6 +112,9 @@ object Store {
     val txns: StateFlow<List<Txn>> = _txns
     private val _plan = MutableStateFlow(Plan.DEFAULT)
     val plan: StateFlow<Plan> = _plan
+    private val _invs = MutableStateFlow<List<Inv>>(emptyList())
+    /** Investments: kept separate from spends. Newest first. */
+    val invs: StateFlow<List<Inv>> = _invs
     private val _maybes = MutableStateFlow<List<Txn>>(emptyList())
     /** Bank notifications with an amount that didn't clearly say "purchase": waiting for one tap. */
     val maybes: StateFlow<List<Txn>> = _maybes
@@ -145,6 +143,22 @@ object Store {
         _maybes.value = runCatching {
             JSONArray(p.getString("maybes", "[]")).let { a -> List(a.length()) { Txn.fromJson(a.getJSONObject(it)) } }
         }.getOrDefault(emptyList())
+        _invs.value = runCatching {
+            JSONArray(p.getString("invs", "[]")).let { a -> List(a.length()) { Inv.fromJson(a.getJSONObject(it)) } }
+        }.getOrDefault(emptyList()).sortedByDescending { it.time }
+        // One-time: investments used to be logged as spends; move them into their own list.
+        if (!p.getBoolean("inv_v1", false)) {
+            val old = _txns.value.filter { isInvest(it.category, _plan.value) }
+            if (old.isNotEmpty()) {
+                val moved = old.map { Inv(id = it.id, time = it.time, amount = it.amount, country = it.country, cur = it.cur,
+                    kind = guessKind(it.note), note = it.note) }
+                _invs.value = (_invs.value + moved).sortedByDescending { it.time }
+                p.edit().putString("invs", JSONArray().apply { _invs.value.forEach { put(it.toJson()) } }.toString()).commit()
+                _txns.value = _txns.value - old.toSet()
+                p.edit().putString("txns", JSONArray().apply { _txns.value.forEach { put(it.toJson()) } }.toString()).commit()
+            }
+            p.edit().putBoolean("inv_v1", true).commit()
+        }
         seen.clear()
         p.getString("seen", "")!!.split("\n").filter { it.isNotBlank() }.forEach { seen.addLast(it) }
     }
@@ -252,6 +266,23 @@ object Store {
         prefs(ctx).edit().putString("maybes", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()).commit()
     }
 
+    @Synchronized
+    fun upsertInv(ctx: Context, i: Inv) {
+        load(ctx)
+        saveInvs(ctx, _invs.value.filterNot { it.id == i.id } + i)
+    }
+
+    @Synchronized
+    fun deleteInv(ctx: Context, id: String) {
+        load(ctx)
+        saveInvs(ctx, _invs.value.filterNot { it.id == id })
+    }
+
+    private fun saveInvs(ctx: Context, list: List<Inv>) {
+        _invs.value = list.sortedByDescending { it.time }
+        prefs(ctx).edit().putString("invs", JSONArray().apply { _invs.value.forEach { put(it.toJson()) } }.toString()).commit()
+    }
+
     /* ---------- Backup: everything in one JSON file the user keeps. */
 
     @Synchronized
@@ -262,6 +293,7 @@ object Store {
             put("plan", _plan.value.toJson())
             put("txns", JSONArray().apply { _txns.value.forEach { put(it.toJson()) } })
             put("merchants", merchants)
+            put("invs", JSONArray().apply { _invs.value.forEach { put(it.toJson()) } })
         }.toString()
     }
 
@@ -279,6 +311,12 @@ object Store {
             prefs(ctx).edit().putString("merchants", merchants.toString()).commit()
         }
         saveTxns(ctx, _txns.value + add)
+        o.optJSONArray("invs")?.let { a ->
+            val have2 = _invs.value.map { it.id }.toSet()
+            val inc = List(a.length()) { Inv.fromJson(a.getJSONObject(it)) }.filter { it.id !in have2 }
+            if (inc.isNotEmpty()) saveInvs(ctx, _invs.value + inc)
+            return add.size + inc.size
+        }
         return add.size
     }
 
@@ -297,7 +335,7 @@ object Store {
             if (plan.isFixed(saved) || plan.categories.any { it.name == saved }) return saved to true
         }
         // An amount equal to a fixed cost (e.g. the 807 car instalment) is that fixed cost.
-        (plan.fixed + plan.goals).firstOrNull { abs(it.amount - p.amount) < 0.5 }?.let { return it.name to true }
+        (plan.fixed + plan.goals.filterNot { isInvest(it.name, plan) }).firstOrNull { abs(it.amount - p.amount) < 0.5 }?.let { return it.name to true }
         val hay = (p.merchant + " " + p.text).lowercase()
         val rules = listOf(
             FOOD to listOf("carrefour", "lulu", "spinneys", "union coop", "coop", "waitrose", "choithrams", "grand", "supermarket",
