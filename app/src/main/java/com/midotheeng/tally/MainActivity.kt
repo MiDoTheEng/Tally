@@ -201,7 +201,7 @@ private fun HomeScreen(
 
             if (maybes.isNotEmpty()) item { MaybeCard(maybes) }
 
-            item { SummaryCard(plan, spent, left, if (key == nowKey) daysLeft else 0) }
+            item { SummaryCard(plan, spent, left, if (key == nowKey) daysLeft else 0, key) }
             item { FixedCard(plan, month, key) }
             item { InvestCard(onInvest) }
             item { CategoriesCard(plan, variable) }
@@ -276,7 +276,12 @@ private fun Bar(fraction: Float, over: Boolean) {
 }
 
 @Composable
-private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int) {
+private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int, key: Int) {
+    val invs by Store.invs.collectAsState()
+    // The investments goal counts what was really invested from dirhams this month, if more than planned.
+    val investGoal = plan.goals.filter { isInvest(it.name, plan) }.sumOf { it.amount }
+    val invested = investedAed(invs, key)
+    val setAside = plan.goalTotal - investGoal + maxOf(investGoal, invested)
     Section {
         Text("Left to spend", color = Muted, fontSize = 13.sp)
         Text("AED ${money(left)}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = if (left < 0) Warn else Ink)
@@ -287,10 +292,10 @@ private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int) 
             Text("${money(left)} left ÷ $daysLeft days. Fixed costs, savings and investments are already set aside.", fontSize = 12.sp, color = Muted)
         }
         HorizontalDivider(color = Track)
-        val extra = plan.income - plan.fixedTotal - plan.goalTotal - spent
+        val extra = plan.income - plan.fixedTotal - setAside - spent
         Row { Text("Salary", Modifier.weight(1f), color = Muted); Text(money(plan.income)) }
         Row { Text("Fixed costs", Modifier.weight(1f), color = Muted); Text("− ${money(plan.fixedTotal)}") }
-        if (plan.goals.isNotEmpty()) Row { Text("Savings & investments", Modifier.weight(1f), color = Muted); Text("− ${money(plan.goalTotal)}") }
+        if (plan.goals.isNotEmpty()) Row { Text("Savings & investments", Modifier.weight(1f), color = Muted); Text("− ${money(setAside)}") }
         Row { Text("Spent so far", Modifier.weight(1f), color = Muted); Text("− ${money(spent)}") }
         Row {
             Text("Extra left over", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -320,8 +325,7 @@ private fun FixedCard(plan: Plan, month: List<Txn>, key: Int) {
             HorizontalDivider(color = Track)
             Text("Set aside every month", fontWeight = FontWeight.Bold)
             plan.goals.forEach { g ->
-                val done = if (isInvest(g.name, plan))
-                    invs.filter { monthKey(it.time) == key && it.cur == "AED" }.sumOf { it.signed }
+                val done = if (isInvest(g.name, plan)) investedAed(invs, key)
                 else month.filter { it.category == g.name && it.isAed }.sumOf { it.amount }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (done >= g.amount - 0.5) "✓" else "○", color = if (done > 0) Ink else Muted, modifier = Modifier.width(22.dp))
@@ -570,7 +574,7 @@ private fun InvestCard(onOpen: () -> Unit) {
         totals.forEach { (co, cu, v) ->
             Text("${flag(co)}  ${curMoney(cu, v)}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
         }
-        Text("Kept separate from spending", fontSize = 12.sp, color = Muted)
+        Text("Only dirhams you put in count in the monthly budget; LE stays here", fontSize = 12.sp, color = Muted)
     }
 }
 
@@ -679,7 +683,9 @@ private fun InvestRow(i: Inv, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(i.kind + if (i.note.isNotBlank()) " · ${i.note}" else "",
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(dateOnly.format(Date(i.time)) + if (i.out) " · taken out" else "", fontSize = 12.sp, color = Muted)
+            Text(dateOnly.format(Date(i.time)) + (if (i.out) " · taken out" else "") +
+                (if (!i.out && i.cur != "AED" && i.aedCost > 0) " · sent AED ${money(i.aedCost)}" else ""),
+                fontSize = 12.sp, color = Muted)
         }
         Text((if (i.out) "− " else "") + curMoney(i.cur, i.amount), fontWeight = FontWeight.Bold, color = if (i.out) Warn else Ink)
     }
@@ -697,6 +703,7 @@ private fun InvestDialog(existing: Inv?, onDismiss: () -> Unit, onSave: (Inv) ->
     var amount by remember { mutableStateOf(existing?.amount?.let { money(it).replace(",", "") } ?: "") }
     var note by remember { mutableStateOf(existing?.note ?: "") }
     var time by remember { mutableLongStateOf(existing?.time ?: System.currentTimeMillis()) }
+    var aedCost by remember { mutableStateOf(existing?.aedCost?.takeIf { it > 0 }?.let { money(it).replace(",", "") } ?: "") }
     var menu by remember { mutableStateOf(false) }
     val value = amount.replace(",", "").toDoubleOrNull()
 
@@ -738,6 +745,18 @@ private fun InvestDialog(existing: Inv?, onDismiss: () -> Unit, onSave: (Inv) ->
                     FilterChip(selected = cur == "AED", onClick = { cur = "AED" }, label = { Text("AED") })
                     FilterChip(selected = cur == "EGP", onClick = { cur = "EGP" }, label = { Text("LE (Egyptian pound)") })
                 }
+                if (cur != "AED" && !out) {
+                    OutlinedTextField(
+                        value = aedCost, onValueChange = { aedCost = it.filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text("Dirhams you sent for it (AED, optional)") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("Those dirhams count in that month's budget. The LE amount itself never does.", fontSize = 12.sp, color = Muted)
+                } else if (cur == "AED") {
+                    Text(if (out) "Taking money out doesn't change the monthly budget, only the investment total."
+                        else "Dirhams put in count in that month's budget.", fontSize = 12.sp, color = Muted)
+                }
                 Text("Type", fontSize = 13.sp, color = Muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     KINDS.forEach { k -> FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k) }) }
@@ -760,7 +779,8 @@ private fun InvestDialog(existing: Inv?, onDismiss: () -> Unit, onSave: (Inv) ->
             Button(enabled = value != null && value > 0, onClick = {
                 val v = value ?: return@Button
                 val i = Inv(id = existing?.id ?: java.util.UUID.randomUUID().toString(), time = time, amount = v,
-                    country = country, cur = cur, kind = kind, note = note.trim(), out = out)
+                    country = country, cur = cur, kind = kind, note = note.trim(), out = out,
+                    aedCost = if (cur != "AED" && !out) aedCost.toDoubleOrNull() ?: 0.0 else 0.0)
                 onSave(i)
             }) { Text("Save") }
         },

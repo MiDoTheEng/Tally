@@ -16,12 +16,20 @@ data class Inv(
     val kind: String = "Other",
     val note: String = "",
     val out: Boolean = false,
+    /** For LE (non-AED) money put in: the dirhams sent for it. That part counts in the monthly budget. */
+    val aedCost: Double = 0.0,
 ) {
     val signed get() = if (out) -amount else amount
 
+    /**
+     * Dirhams that left the monthly budget: AED put in, or the AED sent for an LE investment.
+     * LE amounts themselves and money taken out never touch the budget.
+     */
+    val budgetAed get() = if (out) 0.0 else if (cur == "AED") amount else aedCost
+
     fun toJson() = JSONObject().apply {
         put("id", id); put("t", time); put("a", amount); put("co", country); put("cu", cur)
-        put("k", kind); put("n", note); put("o", out)
+        put("k", kind); put("n", note); put("o", out); put("ac", aedCost)
     }
 
     companion object {
@@ -29,6 +37,7 @@ data class Inv(
             id = o.getString("id"), time = o.getLong("t"), amount = o.getDouble("a"),
             country = o.optString("co", "AE").ifBlank { "AE" }, cur = o.optString("cu", "AED").ifBlank { "AED" },
             kind = o.optString("k", "Other").ifBlank { "Other" }, note = o.optString("n"), out = o.optBoolean("o"),
+            aedCost = o.optDouble("ac", 0.0).let { if (it.isNaN()) 0.0 else it },
         )
     }
 }
@@ -53,6 +62,9 @@ fun investTotals(inv: List<Inv>): List<Triple<String, String, Double>> =
     inv.groupBy { it.country to it.cur }
         .map { (k, l) -> Triple(k.first, k.second, l.sumOf { it.signed }) }
         .sortedWith(compareBy({ it.first != "AE" }, { it.second != "AED" }))
+
+/** Dirhams invested out of the budget in month [key]. */
+fun investedAed(inv: List<Inv>, key: Int) = inv.filter { monthKey(it.time) == key }.sumOf { it.budgetAed }
 
 /** Net per kind, each with its currency (a kind held in two currencies shows twice). */
 fun kindTotals(inv: List<Inv>): List<Triple<String, String, Double>> =

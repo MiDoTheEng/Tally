@@ -25,7 +25,7 @@ object Reports {
         val variable = month.filterNot { plan.isFixed(it.category) }
         val fixedPaid = month.filter { c -> plan.fixed.any { it.name == c.category } }.sumOf { it.amount }
         val setAside = month.filter { c -> c.isAed && plan.goals.any { it.name == c.category } }.sumOf { it.amount } +
-            invs.filter { monthKey(it.time) == key && it.cur == "AED" }.sumOf { it.signed }
+            investedAed(invs, key)
         val spent = variable.sumOf { it.amount }
 
         val w = Writer()
@@ -67,6 +67,8 @@ object Reports {
         w.gap(10)
         w.heading("Total invested now (put in − taken out)")
         investTotals(inv).forEach { (co, cu, v) -> w.pair("${countryName(co)} (${curLabel(cu)})", curMoney(cu, v), bold = true) }
+        val sent = inv.filter { !it.out && it.cur != "AED" }.sumOf { it.aedCost }
+        if (sent > 0) w.pair("Dirhams sent for LE investments", "AED ${money(sent)}")
         if (inv.isNotEmpty()) w.pair("Since", day.format(Date(inv.first().time)))
         w.pair("Entries", inv.size.toString())
         w.gap(10)
@@ -81,7 +83,8 @@ object Reports {
         w.heading("Every entry")
         w.tableHead("Date", "Type / note", "Country", "Amount")
         inv.forEach { i ->
-            val what = i.kind + if (i.note.isNotBlank()) " · ${i.note}" else ""
+            val what = i.kind + (if (i.note.isNotBlank()) " · ${i.note}" else "") +
+                if (i.aedCost > 0 && i.cur != "AED" && !i.out) " (sent AED ${money(i.aedCost)})" else ""
             w.tableRow(day.format(Date(i.time)), what, countryName(i.country),
                 (if (i.out) "− " else "+ ") + curMoney(i.cur, i.amount), red = i.out)
         }
