@@ -71,3 +71,19 @@ fun kindTotals(inv: List<Inv>): List<Triple<String, String, Double>> =
     inv.groupBy { it.kind to it.cur }
         .map { (k, l) -> Triple(k.first, k.second, l.sumOf { it.signed }) }
         .sortedByDescending { it.third }
+
+/** One thing you invest in (Thndr, ADIB gold…): all its entries added up. */
+data class Holding(val name: String, val kind: String, val country: String, val cur: String,
+                   val total: Double, val count: Int, val last: Long, val aedSent: Double)
+
+/** The name an entry belongs to: its note, or its type when there's no note. */
+fun holdName(i: Inv) = i.note.trim().ifBlank { i.kind }
+
+fun holdings(inv: List<Inv>): List<Holding> =
+    inv.groupBy { Triple(holdName(it).lowercase(), it.country, it.cur) }
+        .map { (_, l) ->
+            val newest = l.maxBy { it.time }
+            Holding(holdName(newest), newest.kind, newest.country, newest.cur,
+                l.sumOf { it.signed }, l.size, newest.time, l.filter { !it.out }.sumOf { it.aedCost })
+        }
+        .sortedByDescending { it.last }

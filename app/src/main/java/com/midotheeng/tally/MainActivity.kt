@@ -586,7 +586,8 @@ private fun InvestScreen(listState: LazyListState, onBack: (() -> Unit)?) {
     val invs by Store.invs.collectAsState()
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Inv?>(null) }
-    var view by rememberSaveable { mutableStateOf("all") }   // all | type
+    var view by rememberSaveable { mutableStateOf("mine") }   // mine | all | type
+    var addingTo by remember { mutableStateOf<Holding?>(null) }
     val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) savePdf(ctx, uri) { Reports.investments(Store.invs.value) }
     }
@@ -636,11 +637,17 @@ private fun InvestScreen(listState: LazyListState, onBack: (() -> Unit)?) {
             }
             if (invs.isNotEmpty()) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = view == "mine", onClick = { view = "mine" }, label = { Text("My investments") })
                     FilterChip(selected = view == "all", onClick = { view = "all" }, label = { Text("All entries") })
                     FilterChip(selected = view == "type", onClick = { view = "type" }, label = { Text("By type") })
                 }
             }
-            if (view == "type") {
+            if (view == "mine") {
+                items(holdings(invs), key = { "h" + it.name + it.country + it.cur }) { h ->
+                    HoldingCard(h) { addingTo = h }
+                }
+                item { Text("Tap one to add to it (or take out). + makes a new one.", fontSize = 12.sp, color = Muted) }
+            } else if (view == "type") {
                 item {
                     Section {
                         kindTotals(invs).forEach { (k, cu, v) ->
@@ -660,6 +667,10 @@ private fun InvestScreen(listState: LazyListState, onBack: (() -> Unit)?) {
                 }
             }
         }
+    }
+
+    addingTo?.let { h ->
+        AddToDialog(h, onDismiss = { addingTo = null }, onSave = { Store.upsertInv(ctx, it); addingTo = null })
     }
 
     if (adding || editing != null) {
@@ -762,7 +773,7 @@ private fun InvestDialog(existing: Inv?, onDismiss: () -> Unit, onSave: (Inv) ->
                     KINDS.forEach { k -> FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k) }) }
                 }
                 OutlinedTextField(
-                    value = note, onValueChange = { note = it }, label = { Text("Note (optional) — e.g. 10 g, 21k, bank name") },
+                    value = note, onValueChange = { note = it }, label = { Text("Name (e.g. Thndr, ADIB gold) — same name adds to it") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Date", fontSize = 13.sp, color = Muted)
@@ -782,6 +793,84 @@ private fun InvestDialog(existing: Inv?, onDismiss: () -> Unit, onSave: (Inv) ->
                     country = country, cur = cur, kind = kind, note = note.trim(), out = out,
                     aedCost = if (cur != "AED" && !out) aedCost.toDoubleOrNull() ?: 0.0 else 0.0)
                 onSave(i)
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun HoldingCard(h: Holding, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(flag(h.country), fontSize = 26.sp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(h.name, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                (if (h.name != h.kind) h.kind + " · " else "") + "${h.count} entries" +
+                    if (h.aedSent > 0) " · sent AED ${money(h.aedSent)}" else "",
+                fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(curMoney(h.cur, h.total), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Ink)
+            Text("+ Add", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Just the amount: it's added to [h]'s total (same name, type, country, currency). */
+@Composable
+private fun AddToDialog(h: Holding, onDismiss: () -> Unit, onSave: (Inv) -> Unit) {
+    val ctx = LocalContext.current
+    var out by remember { mutableStateOf(false) }
+    var amount by remember { mutableStateOf("") }
+    var aedCost by remember { mutableStateOf("") }
+    var time by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val value = amount.toDoubleOrNull()
+    val newTotal = h.total + (value ?: 0.0) * if (out) -1 else 1
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Card,
+        title = { Text("${flag(h.country)}  ${h.name}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Now: ${curMoney(h.cur, h.total)}", color = Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !out, onClick = { out = false }, label = { Text("Add") })
+                    FilterChip(selected = out, onClick = { out = true }, label = { Text("Take out") })
+                }
+                OutlinedTextField(
+                    value = amount, onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Amount (${curLabel(h.cur)})") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (h.cur != "AED" && !out) OutlinedTextField(
+                    value = aedCost, onValueChange = { aedCost = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Dirhams you sent for it (AED, optional)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(onClick = {
+                    val c = java.util.Calendar.getInstance().apply { timeInMillis = time }
+                    android.app.DatePickerDialog(ctx, { _, y, m, d ->
+                        time = java.util.Calendar.getInstance().apply { set(y, m, d, 12, 0, 0) }.timeInMillis
+                    }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show()
+                }, modifier = Modifier.fillMaxWidth()) { Text(dateOnly.format(Date(time))) }
+                if (value != null && value > 0) Text("New total: ${curMoney(h.cur, newTotal)}", fontWeight = FontWeight.Bold, color = Ink)
+            }
+        },
+        confirmButton = {
+            Button(enabled = value != null && value > 0, onClick = {
+                val v = value ?: return@Button
+                onSave(Inv(time = time, amount = v, country = h.country, cur = h.cur, kind = h.kind,
+                    note = if (h.name == h.kind) "" else h.name, out = out,
+                    aedCost = if (h.cur != "AED" && !out) aedCost.toDoubleOrNull() ?: 0.0 else 0.0))
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
