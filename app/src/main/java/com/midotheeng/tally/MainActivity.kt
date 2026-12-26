@@ -201,7 +201,7 @@ private fun HomeScreen(
 
             if (maybes.isNotEmpty()) item { MaybeCard(maybes) }
 
-            item { SummaryCard(plan, spent, left, if (key == nowKey) daysLeft else 0, key) }
+            item { SummaryCard(plan, spent, left, if (key == nowKey) daysLeft else 0, key, month) }
             item { FixedCard(plan, month, key) }
             item { InvestCard(onInvest) }
             item { CategoriesCard(plan, variable) }
@@ -276,17 +276,21 @@ private fun Bar(fraction: Float, over: Boolean) {
 }
 
 @Composable
-private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int, key: Int) {
+private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int, key: Int, month: List<Txn>) {
     val invs by Store.invs.collectAsState()
     // The investments goal counts what was really invested from dirhams this month, if more than planned.
     val investGoal = plan.goals.filter { isInvest(it.name, plan) }.sumOf { it.amount }
     val invested = investedAed(invs, key)
     val setAside = plan.goalTotal - investGoal + maxOf(investGoal, invested)
     Section {
-        Text("Left to spend", color = Muted, fontSize = 13.sp)
-        Text("AED ${money(left)}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = if (left < 0) Warn else Ink)
+        // Everything that went out this month in dirhams: spends, fixed costs, savings, and dirhams invested.
+        val totalSpent = month.filter { it.isAed }.sumOf { it.amount } + invested
+        Text("Total spent this month", color = Muted, fontSize = 13.sp)
+        Text("AED ${money(totalSpent)}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text("Day-to-day ${money(spent)} · fixed, savings & investments ${money(totalSpent - spent)}", fontSize = 12.sp, color = Muted)
         Bar(if (plan.spendTotal > 0) (spent / plan.spendTotal).toFloat() else 0f, left < 0)
-        Text("Spent ${money(spent)} of ${money(plan.spendTotal)}", fontSize = 13.sp, color = Muted)
+        Text("Day-to-day: ${money(spent)} of ${money(plan.spendTotal)} · ${if (left < 0) "over by ${money(-left)}" else "${money(left)} left"}",
+            fontSize = 13.sp, color = if (left < 0) Warn else Muted)
         if (daysLeft > 0 && left > 0) {
             Text("≈ AED ${money(Math.floor(left / daysLeft))} a day for the $daysLeft days left", fontWeight = FontWeight.SemiBold)
             Text("${money(left)} left ÷ $daysLeft days. Fixed costs, savings and investments are already set aside.", fontSize = 12.sp, color = Muted)
