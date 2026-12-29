@@ -8,7 +8,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -102,9 +108,9 @@ fun Modifier.tappable(shape: Shape, color: Color, onClick: () -> Unit): Modifier
     return pressScale(source).clip(shape).background(color).clickable(source, LocalIndication.current, onClick = onClick)
 }
 
-/** ○ that pops into ✓. */
+/** An empty circle that pops into a filled check. */
 @Composable
-fun Tick(done: Boolean, color: Color, modifier: Modifier = Modifier) {
+fun Tick(done: Boolean, modifier: Modifier = Modifier) {
     AnimatedContent(
         targetState = done, modifier = modifier,
         transitionSpec = {
@@ -112,5 +118,11 @@ fun Tick(done: Boolean, color: Color, modifier: Modifier = Modifier) {
                 .togetherWith(fadeOut(tween(120)))
         },
         label = "tick",
-    ) { d -> Text(if (d) "✓" else "○", color = color) }
+    ) { d ->
+        Box(
+            Modifier.size(24.dp).clip(CircleShape).background(if (d) Ink else Color.Transparent)
+                .border(2.dp, if (d) Ink else Color(0xFFC9D3CC), CircleShape),
+            Alignment.Center,
+        ) { if (d) Glyph(R.drawable.i_check, "Done", Lime, 14.dp) }
+    }
 }
