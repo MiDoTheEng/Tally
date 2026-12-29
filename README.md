@@ -16,3 +16,4 @@ The APK is built by GitHub Actions on every push and published to the `latest` r
 - Investments are independent: their own list (moved out of spends on first launch), put in / took out, type (gold, stocks, National Bonds…), UAE or Egypt, AED or LE, any past date, and their own PDF.
 - Motion (Motion.kt): totals roll digit by digit, bars and lists glide, cards spring when pressed. Runs only on a change, never loops.
 - Look (Ui.kt, Home.kt): dark hero with a salary ring, an icon and colour per category, slide-up sheets. Font: Figtree (SIL OFL 1.1). Icons: Lucide (ISC).
+- Colours (Colours.kt): six palettes, picked with the palette button on the home screen.

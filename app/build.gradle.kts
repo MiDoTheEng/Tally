@@ -12,8 +12,8 @@ android {
         applicationId = "com.midotheeng.tally"
         minSdk = 28
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.1"
+        versionCode = 13
+        versionName = "2.2"
     }
 
     signingConfigs {

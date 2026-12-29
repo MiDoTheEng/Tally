@@ -24,7 +24,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.ExperimentalTextApi
@@ -39,19 +41,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-/* The look: a pale page, white cards, one deep green hero with lime light, and a colour for each category. */
+/* The look: a pale page, white cards, one glowing hero, and a colour for each category. The colours are in Colours.kt. */
 
-internal val Ink = Color(0xFF0C4632)
-internal val Deep = Color(0xFF06261C)
-internal val Lime = Color(0xFFC9F56B)
-internal val Mint = Color(0xFF4CC9A0)
-internal val Paper = Color(0xFFF1F4F0)
+internal val Ink get() = Colours.now.ink
+internal val Deep get() = Colours.now.deep
+internal val Lime get() = Colours.now.ringB
+internal val Mint get() = Colours.now.second
+internal val Paper get() = Colours.now.paper
+internal val Soft get() = Colours.now.paper
+internal val Tint get() = Colours.now.tint
 internal val Card = Color(0xFFFFFFFF)
-internal val Body = Color(0xFF12201A)
-internal val Muted = Color(0xFF66736C)
-internal val Warn = Color(0xFFCF3A26)
-internal val Track = Color(0xFFE7ECE7)
-internal val Soft = Color(0xFFF1F4F0)
+internal val Body = Color(0xFF1A1620)
+internal val Muted = Color(0xFF6A6672)
+internal val Warn = Color(0xFFD0342C)
+internal val Track = Color(0xFFEAE8ED)
 
 @OptIn(ExperimentalTextApi::class)
 private fun figtree(w: Int) = Font(R.font.figtree, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
@@ -64,7 +67,7 @@ internal fun SpentTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = Ink, onPrimary = Color.White, background = Paper, surface = Card, onSurface = Body, onBackground = Body,
-            secondaryContainer = Color(0xFFDDF0E2), onSecondaryContainer = Ink, surfaceContainerLow = Card, surfaceContainer = Card,
+            secondaryContainer = Tint, onSecondaryContainer = Ink, surfaceContainerLow = Card, surfaceContainer = Card,
         ),
         typography = base.copy(
             bodyLarge = base.bodyLarge.f().copy(lineHeight = 21.sp), bodyMedium = base.bodyMedium.f(), bodySmall = base.bodySmall.f(),
@@ -85,23 +88,23 @@ internal fun look(name: String): Look {
     val n = name.lowercase()
     fun has(vararg w: String) = w.any { n.contains(it) }
     return when {
-        has("food", "grocer", "restaurant", "coffee", "أكل", "طعام") -> Look(R.drawable.i_utensils, Color(0xFFE8590C))
-        has("fuel", "salik", "petrol", "transport", "taxi", "بنزين") -> Look(R.drawable.i_fuel, Color(0xFF1C7ED6))
-        has("phone", "internet", "mobile", "etisalat", "du ") -> Look(R.drawable.i_smartphone, Color(0xFF7048E8))
-        has("upkeep", "repair", "maint", "service") -> Look(R.drawable.i_wrench, Color(0xFF0C8599))
-        has("shop", "cloth") -> Look(R.drawable.i_shopping_bag, Color(0xFFD6336C))
-        has("rent", "home", "house", "إيجار") -> Look(R.drawable.i_house, Color(0xFF2B8A3E))
-        has("loan", "bank", "card") -> if (has("car")) Look(R.drawable.i_car, Color(0xFF3B5BDB)) else Look(R.drawable.i_landmark, Color(0xFF3B5BDB))
-        has("car") -> Look(R.drawable.i_car, Color(0xFF3B5BDB))
-        has("transfer", "egypt", "family", "send") -> Look(R.drawable.i_send, Color(0xFF1098AD))
-        has("invest", "gold", "stock") -> Look(R.drawable.i_trending_up, Color(0xFF2F9E44))
-        has("saving") -> Look(R.drawable.i_piggy_bank, Color(0xFFE64980))
-        has("health", "medic", "doctor", "pharm") -> Look(R.drawable.i_heart_pulse, Color(0xFFE03131))
-        has("travel", "flight", "trip") -> Look(R.drawable.i_plane, Color(0xFF1C7ED6))
-        has("gift") -> Look(R.drawable.i_gift, Color(0xFFD6336C))
-        has("school", "study", "course") -> Look(R.drawable.i_graduation_cap, Color(0xFF7048E8))
-        has("subscri") -> Look(R.drawable.i_repeat, Color(0xFF7048E8))
-        else -> Look(R.drawable.i_tag, if (name == OTHER) Color(0xFF6B7A72) else spare[Math.floorMod(n.hashCode(), spare.size)])
+        has("food", "grocer", "restaurant", "coffee", "أكل", "طعام") -> Look(R.drawable.i_utensils, Color(0xFFFF7A45))
+        has("fuel", "salik", "petrol", "transport", "taxi", "بنزين") -> Look(R.drawable.i_fuel, Color(0xFF2F8CFF))
+        has("phone", "internet", "mobile", "etisalat", "du ") -> Look(R.drawable.i_smartphone, Color(0xFF8B5CF6))
+        has("upkeep", "repair", "maint", "service") -> Look(R.drawable.i_wrench, Color(0xFF12B5A6))
+        has("shop", "cloth") -> Look(R.drawable.i_shopping_bag, Color(0xFFF43F8E))
+        has("rent", "home", "house", "إيجار") -> Look(R.drawable.i_house, Color(0xFF22B573))
+        has("loan", "bank", "card") -> if (has("car")) Look(R.drawable.i_car, Color(0xFF4C6FFF)) else Look(R.drawable.i_landmark, Color(0xFF4C6FFF))
+        has("car") -> Look(R.drawable.i_car, Color(0xFF4C6FFF))
+        has("transfer", "egypt", "family", "send") -> Look(R.drawable.i_send, Color(0xFF06AED4))
+        has("invest", "gold", "stock") -> Look(R.drawable.i_trending_up, Color(0xFF10B981))
+        has("saving") -> Look(R.drawable.i_piggy_bank, Color(0xFFFF5FA2))
+        has("health", "medic", "doctor", "pharm") -> Look(R.drawable.i_heart_pulse, Color(0xFFF0445A))
+        has("travel", "flight", "trip") -> Look(R.drawable.i_plane, Color(0xFF2F8CFF))
+        has("gift") -> Look(R.drawable.i_gift, Color(0xFFF43F8E))
+        has("school", "study", "course") -> Look(R.drawable.i_graduation_cap, Color(0xFF8B5CF6))
+        has("subscri") -> Look(R.drawable.i_repeat, Color(0xFF8B5CF6))
+        else -> Look(R.drawable.i_tag, if (name == OTHER) Color(0xFF8A8594) else spare[Math.floorMod(n.hashCode(), spare.size)])
     }
 }
 
@@ -113,8 +116,9 @@ internal fun Glyph(@DrawableRes id: Int, label: String?, tint: Color, size: Dp =
 @Composable
 internal fun CatTile(name: String, size: Dp = 44.dp) {
     val l = look(name)
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.34f)).background(l.color.copy(alpha = 0.13f)), Alignment.Center) {
-        Glyph(l.icon, null, l.color, size * 0.48f)
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.34f))
+        .background(Brush.linearGradient(listOf(lerp(l.color, Color.White, 0.22f), l.color))), Alignment.Center) {
+        Glyph(l.icon, null, Color.White, size * 0.5f)
     }
 }
 
@@ -193,7 +197,7 @@ internal fun Pill(selected: Boolean, onClick: () -> Unit, label: @Composable () 
 @Composable
 internal fun CatPill(name: String, selected: Boolean, onClick: () -> Unit) {
     val l = look(name)
-    val bg by animateColorAsState(if (selected) l.color else Soft, tween(220), label = "cat")
+    val bg by animateColorAsState(if (selected) lerp(l.color, Color.Black, 0.12f) else Soft, tween(220), label = "cat")
     val fg by animateColorAsState(if (selected) Color.White else Body, tween(220), label = "catText")
     Row(
         Modifier.padding(vertical = 4.dp).tappable(CircleShape, bg, onClick).padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
@@ -215,7 +219,7 @@ internal fun Field(
         value, onValueChange, modifier, label = label, singleLine = singleLine, keyboardOptions = keyboardOptions,
         shape = RoundedCornerShape(18.dp),
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color(0xFFE6EFE8), unfocusedContainerColor = Soft,
+            focusedContainerColor = Tint, unfocusedContainerColor = Soft,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             unfocusedLabelColor = Muted,
         ),

@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         Store.load(this)
+        Colours.load(this)
         setContent { SpentTheme { App(listenerOn.value, opens.intValue) } }
     }
 

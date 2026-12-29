@@ -55,7 +55,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-internal val OnHero = Color(0xFFB4CCC0)
+internal val OnHero get() = Colours.now.onHero
 private val HeroShape = RoundedCornerShape(34.dp)
 private val Glass = Color.White.copy(alpha = 0.09f)
 
@@ -64,9 +64,7 @@ private val Glass = Color.White.copy(alpha = 0.09f)
 internal fun Hero(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(HeroShape).drawBehind {
-            drawRect(Brush.linearGradient(listOf(Color(0xFF0E5A40), Ink, Deep), Offset.Zero, Offset(size.width, size.height)))
-            drawRect(Brush.radialGradient(listOf(Lime.copy(alpha = 0.26f), Color.Transparent), Offset(size.width * 0.95f, 0f), size.width * 0.75f))
-            drawRect(Brush.radialGradient(listOf(Mint.copy(alpha = 0.28f), Color.Transparent), Offset(0f, size.height), size.width * 0.8f))
+            heroLight(Colours.now)
         }.border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.04f))), HeroShape)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
@@ -90,6 +88,7 @@ internal fun HomeScreen(
     var editing by remember { mutableStateOf<Txn?>(null) }
     var adding by remember { mutableStateOf(false) }
 
+    var colouring by remember { mutableStateOf(false) }
     val month = txns.filter { monthKey(it.time) == key }
     val variable = month.filterNot { plan.isFixed(it.category) }
     val spent = variable.sumOf { it.amount }
@@ -108,6 +107,7 @@ internal fun HomeScreen(
             item(key = "top") {
                 Row(Modifier.rise(0, rise), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     Text(stringResource(R.string.app_name), Modifier.weight(1f), fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                    RoundButton(R.drawable.i_palette, "Colours") { colouring = true }
                     SpendsPdfButton(key)
                     RoundButton(R.drawable.i_settings_2, "Monthly plan", onPlan)
                 }
@@ -159,6 +159,7 @@ internal fun HomeScreen(
         }
     }
     TxnEditor(plan, key, adding, editing) { adding = false; editing = null }
+    if (colouring) ColoursSheet { colouring = false }
 }
 
 /** All of the month's spends, grouped by day. */
@@ -233,10 +234,11 @@ private fun SummaryHero(
                 val w = 18.dp.toPx()
                 val box = Size(size.width - w, size.height - w)
                 val at = Offset(w / 2, w / 2)
+                val ringBrush = Brush.linearGradient(listOf(Colours.now.ringA, Colours.now.ringB), Offset(size.width / 2, 0f), Offset(size.width, size.height))
                 val round = Stroke(w, cap = StrokeCap.Round)
                 drawArc(Color.White.copy(alpha = 0.10f), 0f, 360f, false, at, box, style = Stroke(w))
                 if (allPart.value > 0.002f) drawArc(Mint, -90f, 360f * allPart.value, false, at, box, style = round)
-                if (dayPart.value > 0.002f) drawArc(Lime, -90f, 360f * dayPart.value, false, at, box, style = round)
+                if (dayPart.value > 0.002f) drawArc(ringBrush, -90f, 360f * dayPart.value, false, at, box, style = round)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Total spent", color = OnHero, fontSize = 14.sp)
@@ -358,11 +360,11 @@ private fun CategoriesCard(plan: Plan, variable: List<Txn>, filled: Boolean) {
 private fun InvestCard(onOpen: () -> Unit) {
     val invs by Store.invs.collectAsState()
     Row(
-        Modifier.fillMaxWidth().tappable(CardShape, Color(0xFFD9F2E3), onOpen).padding(18.dp),
+        Modifier.fillMaxWidth().tappable(CardShape, Tint, onOpen).padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Investments", color = Color(0xFF2C5B47), fontWeight = FontWeight.SemiBold)
+            Text("Investments", color = Muted, fontWeight = FontWeight.SemiBold)
             val totals = investTotals(invs)
             if (totals.isEmpty()) Text("Add your first one", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
             totals.forEach { (co, cu, v) -> RollingText("${flag(co)}  ${curMoney(cu, v)}", v, 24.sp, Ink, FontWeight.ExtraBold) }
