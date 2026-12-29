@@ -109,6 +109,8 @@ private fun App(listenerOn: Boolean, opens: Int) {
     val investState = rememberLazyListState()
     val planState = rememberScrollState()
     val spendsState = rememberLazyListState()
+    // Kept here so coming back finds the page exactly as it was left.
+    val salaryOpen = rememberSaveable { mutableStateOf(false) }
     val nowKey = monthKey(System.currentTimeMillis())
     var key by rememberSaveable { mutableIntStateOf(nowKey) }
     // Opening a screen slides it in from the right; going back slides it out the same way.
@@ -135,7 +137,7 @@ private fun App(listenerOn: Boolean, opens: Int) {
                 SpendsScreen(spendsState, key, onBack = { screen = "home" })
             }
             else -> HomeScreen(
-                listenerOn, listState, key, { key = it }, filled, rise = !risen,
+                listenerOn, listState, key, { key = it }, filled, rise = !risen, salaryOpen = salaryOpen,
                 onPlan = { screen = "plan" }, onInvest = { screen = "invest" }, onSpends = { screen = "spends" },
             )
         }

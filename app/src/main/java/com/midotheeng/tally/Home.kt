@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,6 +76,7 @@ internal fun Hero(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun HomeScreen(
     listenerOn: Boolean, listState: LazyListState, key: Int, setKey: (Int) -> Unit, filled: Boolean, rise: Boolean,
+    salaryOpen: MutableState<Boolean>,
     onPlan: () -> Unit, onInvest: () -> Unit, onSpends: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -155,7 +155,7 @@ internal fun HomeScreen(
             item(key = "categories") { Box(Modifier.animateItem().rise(4, rise)) { CategoriesCard(plan, variable, filled) } }
             item(key = "invest") { Box(Modifier.animateItem()) { InvestCard(onInvest) } }
             item(key = "fixed") { Box(Modifier.animateItem()) { FixedCard(plan, month, key) } }
-            item(key = "salary") { Box(Modifier.animateItem()) { SalaryCard(plan, spent, key) } }
+            item(key = "salary") { Box(Modifier.animateItem()) { SalaryCard(plan, spent, key, salaryOpen) } }
         }
     }
     TxnEditor(plan, key, adding, editing) { adding = false; editing = null }
@@ -403,9 +403,9 @@ private fun FixedRow(name: String, amount: String, done: Boolean) {
 
 /** What's extra this month; tap for how it's worked out. */
 @Composable
-private fun SalaryCard(plan: Plan, spent: Double, key: Int) {
+private fun SalaryCard(plan: Plan, spent: Double, key: Int, openState: MutableState<Boolean>) {
     val invs by Store.invs.collectAsState()
-    var open by rememberSaveable { mutableStateOf(false) }
+    var open by openState
     // The investments goal counts what was really invested from dirhams this month, if more than planned.
     val investGoal = plan.goals.filter { isInvest(it.name, plan) }.sumOf { it.amount }
     val setAside = plan.goalTotal - investGoal + maxOf(investGoal, investedAed(invs, key))
