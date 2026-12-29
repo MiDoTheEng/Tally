@@ -53,16 +53,26 @@ fun RollingText(text: String, value: Double, fontSize: TextUnit, color: Color, f
 
     val start = text.indexOfFirst { it.isDigit() }.coerceAtLeast(0)
     val point = text.indexOf('.', start).let { if (it < 0) text.length else it }
+    // Every place seen so far, left to right, with its latest character (a place that left keeps its last one).
+    val seen = remember { java.util.TreeMap<Int, Char>(reverseOrder<Int>()) }
+    for (i in start until text.length) seen[point - i] = text[i]
+    val chars = seen.entries.map { it.key to it.value }
+
     // Digits always read left to right, also when the phone is in Arabic.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(Modifier.clearAndSetSemantics { contentDescription = text }) {
             if (start > 0) Text(text.substring(0, start), style = style, maxLines = 1, softWrap = false)
-            for (i in start until text.length) key(point - i) {
-                // A digit that wasn't there before (999 -> 1,000) opens up instead of popping in.
-                val shown = remember { MutableTransitionState(!opened.value).apply { targetState = true } }
-                AnimatedVisibility(shown, enter = fadeIn(tween(250)) + expandHorizontally(tween(350, easing = Smooth))) {
+            for ((place, char) in chars) key(place) {
+                // Places that come or go (999 <-> 1,000) open and fold away instead of popping.
+                val shown = remember { MutableTransitionState(!opened.value) }
+                shown.targetState = place in point - text.length + 1..point - start
+                AnimatedVisibility(
+                    shown,
+                    enter = fadeIn(tween(250)) + expandHorizontally(tween(350, easing = Smooth)),
+                    exit = fadeOut(tween(150)) + shrinkHorizontally(tween(300, easing = Smooth)),
+                ) {
                     AnimatedContent(
-                        targetState = text[i],
+                        targetState = char,
                         transitionSpec = {
                             val slide = spring<IntOffset>(dampingRatio = 0.85f, stiffness = 260f)
                             val dir = if (up) 1 else -1
