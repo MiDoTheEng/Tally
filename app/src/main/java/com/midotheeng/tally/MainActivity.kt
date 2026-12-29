@@ -308,7 +308,7 @@ private fun InvestScreen(listState: LazyListState, onBack: () -> Unit) {
                             }
                         }
                     }
-                    if (invs.isNotEmpty()) Text("${invs.size} entries since ${dateOnly.format(Date(invs.last().time))}",
+                    if (invs.isNotEmpty()) Text("${if (invs.size == 1) "1 entry" else "${invs.size} entries"} since ${dateOnly.format(Date(invs.last().time))}",
                         fontSize = 12.sp, color = OnHero)
                 }
             }
@@ -476,7 +476,7 @@ private fun HoldingCard(h: Holding, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(h.name, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                (if (h.name != h.kind) h.kind + " · " else "") + "${h.count} entries" +
+                (if (h.name != h.kind) h.kind + " · " else "") + (if (h.count == 1) "1 entry" else "${h.count} entries") +
                     if (h.aedSent > 0) " · sent AED ${money(h.aedSent)}" else "",
                 fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )

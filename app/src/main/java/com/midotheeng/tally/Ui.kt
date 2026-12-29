@@ -252,7 +252,8 @@ internal fun FormSheet(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
             )
-            MainButton("Save", enabled && !saving) {
+            MainButton("Save", enabled) {
+                if (saving) return@MainButton
                 saving = true
                 // Slide away first, so the change behind it is seen.
                 scope.launch { sheet.hide() }.invokeOnCompletion { onSave() }
