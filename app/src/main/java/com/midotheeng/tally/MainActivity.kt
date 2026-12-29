@@ -14,9 +14,24 @@ import androidx.compose.ui.res.stringResource
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -90,18 +105,30 @@ private fun App(listenerOn: Boolean) {
     // Kept here so going to the plan and back returns to the same month and scroll position.
     val listState = rememberLazyListState()
     val investState = rememberLazyListState()
+    val planState = rememberScrollState()
     val nowKey = monthKey(System.currentTimeMillis())
     var key by rememberSaveable { mutableIntStateOf(nowKey) }
-    when (screen) {
-        "plan" -> {
-            BackHandler { screen = "home" }
-            PlanScreen(onDone = { screen = "home" })
+    // Opening a screen slides it in from the right; going back slides it out the same way.
+    AnimatedContent(
+        targetState = screen,
+        transitionSpec = {
+            val dir = if (targetState == "home") -1 else 1
+            (slideInHorizontally(tween(320, easing = Smooth)) { dir * it / 6 } + fadeIn(tween(220)))
+                .togetherWith(slideOutHorizontally(tween(320, easing = Smooth)) { -dir * it / 6 } + fadeOut(tween(140)))
+        },
+        label = "screen",
+    ) { s ->
+        when (s) {
+            "plan" -> {
+                BackHandler { screen = "home" }
+                PlanScreen(planState, onDone = { screen = "home" })
+            }
+            "invest" -> {
+                BackHandler { screen = "home" }
+                InvestScreen(investState, onBack = { screen = "home" })
+            }
+            else -> HomeScreen(listenerOn, listState, key, { key = it }, onPlan = { screen = "plan" }, onInvest = { screen = "invest" })
         }
-        "invest" -> {
-            BackHandler { screen = "home" }
-            InvestScreen(investState, onBack = { screen = "home" })
-        }
-        else -> HomeScreen(listenerOn, listState, key, { key = it }, onPlan = { screen = "plan" }, onInvest = { screen = "invest" })
     }
 }
 
@@ -136,9 +163,7 @@ private fun HomeScreen(
     Scaffold(
         containerColor = Paper,
         floatingActionButton = {
-            FloatingActionButton(onClick = { adding = true }, containerColor = Ink, contentColor = Color.White) {
-                Icon(Icons.Default.Add, contentDescription = "Add spend")
-            }
+            AddButton("Add spend") { adding = true }
         },
     ) { pad ->
         LazyColumn(
@@ -157,8 +182,18 @@ private fun HomeScreen(
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { setKey(key - 1) }) { Text("‹", fontSize = 24.sp, color = Ink) }
-                    Text(monthName(key), Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    AnimatedContent(
+                        targetState = key, modifier = Modifier.weight(1f),
+                        transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            (slideInHorizontally(tween(280, easing = Smooth)) { dir * it / 4 } + fadeIn(tween(200)))
+                                .togetherWith(slideOutHorizontally(tween(280, easing = Smooth)) { -dir * it / 4 } + fadeOut(tween(120)))
+                        },
+                        label = "month",
+                    ) { k ->
+                        Text(monthName(k), Modifier.fillMaxWidth(), fontWeight = FontWeight.SemiBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                     TextButton(onClick = { if (key < nowKey) setKey(key + 1) }, enabled = key < nowKey) { Text("›", fontSize = 24.sp) }
                 }
             }
@@ -199,22 +234,22 @@ private fun HomeScreen(
                 }
             }
 
-            if (maybes.isNotEmpty()) item { MaybeCard(maybes) }
+            if (maybes.isNotEmpty()) item(key = "maybes") { Box(Modifier.animateItem()) { MaybeCard(maybes) } }
 
-            item { SummaryCard(plan, spent, left, if (key == nowKey) daysLeft else 0, key, month) }
-            item { FixedCard(plan, month, key) }
-            item { InvestCard(onInvest) }
-            item { CategoriesCard(plan, variable) }
+            item(key = "summary") { Box(Modifier.animateItem()) { SummaryCard(plan, spent, left, if (key == nowKey) daysLeft else 0, key, month) } }
+            item(key = "fixed") { Box(Modifier.animateItem()) { FixedCard(plan, month, key) } }
+            item(key = "invest") { Box(Modifier.animateItem()) { InvestCard(onInvest) } }
+            item(key = "categories") { Box(Modifier.animateItem()) { CategoriesCard(plan, variable) } }
 
             val review = month.count { it.review }
-            item {
-                Row(verticalAlignment = Alignment.Bottom) {
+            item(key = "spends") {
+                Row(Modifier.animateItem(), verticalAlignment = Alignment.Bottom) {
                     Text("Spends", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
                     if (review > 0) Text("$review to sort — tap them", color = Warn, fontSize = 13.sp)
                 }
             }
             if (month.isEmpty()) item { Text("Nothing yet this month. Tap + to add a spend.", color = Muted) }
-            items(month, key = { it.id }) { t -> TxnRow(t) { editing = t } }
+            items(month, key = { it.id }) { t -> Box(Modifier.animateItem()) { TxnRow(t) { editing = t } } }
         }
     }
 
@@ -227,6 +262,15 @@ private fun HomeScreen(
             onDelete = { Store.delete(ctx, it.id); editing = null },
         )
     }
+}
+
+@Composable
+private fun AddButton(label: String, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    FloatingActionButton(
+        onClick = onClick, modifier = Modifier.pressScale(source, 0.88f),
+        containerColor = Ink, contentColor = Color.White, interactionSource = source,
+    ) { Icon(Icons.Default.Add, contentDescription = label) }
 }
 
 @Composable
@@ -269,10 +313,16 @@ private fun Section(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun Bar(fraction: Float, over: Boolean) {
-    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Track)) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(4.dp))
-            .background(if (over) Warn else Ink))
-    }
+    val f = animateFloatAsState(fraction.coerceIn(0f, 1f), tween(600, easing = Smooth), label = "bar")
+    val c = animateColorAsState(if (over) Warn else Ink, tween(400), label = "barColor")
+    // Read only while drawing, so a moving bar redraws itself and nothing else.
+    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Track).drawBehind {
+        val w = size.width * f.value
+        if (w > 0f) drawRoundRect(
+            c.value, topLeft = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f, 0f),
+            size = Size(w, size.height), cornerRadius = CornerRadius(size.height / 2),
+        )
+    })
 }
 
 @Composable
@@ -286,7 +336,7 @@ private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int, 
         // Everything that went out this month in dirhams: spends, fixed costs, savings, and dirhams invested.
         val totalSpent = month.filter { it.isAed }.sumOf { it.amount } + invested
         Text("Total spent this month", color = Muted, fontSize = 13.sp)
-        Text("AED ${money(totalSpent)}", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Ink)
+        RollingText("AED ${money(totalSpent)}", totalSpent, 34.sp, Ink)
         Text("Day-to-day ${money(spent)} · fixed, savings & investments ${money(totalSpent - spent)}", fontSize = 12.sp, color = Muted)
         Bar(if (plan.spendTotal > 0) (spent / plan.spendTotal).toFloat() else 0f, left < 0)
         Text("Day-to-day: ${money(spent)} of ${money(plan.spendTotal)} · ${if (left < 0) "over by ${money(-left)}" else "${money(left)} left"}",
@@ -303,7 +353,7 @@ private fun SummaryCard(plan: Plan, spent: Double, left: Double, daysLeft: Int, 
         Row { Text("Spent so far", Modifier.weight(1f), color = Muted); Text("− ${money(spent)}") }
         Row {
             Text("Extra left over", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            Text("AED ${money(extra)}", fontWeight = FontWeight.SemiBold, color = if (extra < 0) Warn else Ink)
+            RollingText("AED ${money(extra)}", extra, 16.sp, if (extra < 0) Warn else Ink, FontWeight.SemiBold)
         }
         if (plan.goals.isNotEmpty()) Text(
             "Setting aside AED ${money(plan.goalTotal)} a month: " + plan.goals.joinToString(" + ") { "${it.name} ${money(it.amount)}" },
@@ -320,7 +370,7 @@ private fun FixedCard(plan: Plan, month: List<Txn>, key: Int) {
         plan.fixed.forEach { f ->
             val paid = month.any { it.category == f.name }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (paid) "✓" else "○", color = if (paid) Ink else Muted, modifier = Modifier.width(22.dp))
+                Tick(paid, if (paid) Ink else Muted, Modifier.width(22.dp))
                 Text(f.name, Modifier.weight(1f))
                 Text(money(f.amount), color = if (paid) Ink else Muted)
             }
@@ -332,7 +382,7 @@ private fun FixedCard(plan: Plan, month: List<Txn>, key: Int) {
                 val done = if (isInvest(g.name, plan)) investedAed(invs, key)
                 else month.filter { it.category == g.name && it.isAed }.sumOf { it.amount }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (done >= g.amount - 0.5) "✓" else "○", color = if (done > 0) Ink else Muted, modifier = Modifier.width(22.dp))
+                    Tick(done >= g.amount - 0.5, if (done > 0) Ink else Muted, Modifier.width(22.dp))
                     Text(g.name, Modifier.weight(1f))
                     Text(if (done > 0 && done < g.amount - 0.5) "${money(done)} / ${money(g.amount)}" else money(g.amount),
                         color = if (done > 0) Ink else Muted)
@@ -369,8 +419,8 @@ private val dayFmt = SimpleDateFormat("EEE d MMM · HH:mm", Locale.US)
 @Composable
 private fun TxnRow(t: Txn, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (t.review) Color(0xFFFFF4D6) else Card).clickable(onClick = onClick).padding(12.dp),
+        Modifier.fillMaxWidth()
+            .tappable(RoundedCornerShape(12.dp), if (t.review) Color(0xFFFFF4D6) else Card, onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -455,7 +505,7 @@ private fun TxnDialog(
 private data class EditLine(val name: String, val amount: String)
 
 @Composable
-private fun PlanScreen(onDone: () -> Unit) {
+private fun PlanScreen(scroll: ScrollState, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val plan by Store.plan.collectAsState()
     var income by remember { mutableStateOf(money(plan.income).replace(",", "")) }
@@ -471,7 +521,7 @@ private fun PlanScreen(onDone: () -> Unit) {
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(16.dp),
+            .verticalScroll(scroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -566,7 +616,7 @@ private fun savePdf(ctx: android.content.Context, uri: android.net.Uri, make: ()
 private fun InvestCard(onOpen: () -> Unit) {
     val invs by Store.invs.collectAsState()
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable(onClick = onOpen).padding(16.dp),
+        Modifier.fillMaxWidth().tappable(RoundedCornerShape(16.dp), Card, onOpen).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -576,7 +626,7 @@ private fun InvestCard(onOpen: () -> Unit) {
         val totals = investTotals(invs)
         if (totals.isEmpty()) Text("Nothing yet", color = Muted)
         totals.forEach { (co, cu, v) ->
-            Text("${flag(co)}  ${curMoney(cu, v)}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+            RollingText("${flag(co)}  ${curMoney(cu, v)}", v, 22.sp, Ink)
         }
         Text("Only dirhams you put in count in the monthly budget; LE stays here", fontSize = 12.sp, color = Muted)
     }
@@ -599,9 +649,7 @@ private fun InvestScreen(listState: LazyListState, onBack: (() -> Unit)?) {
     Scaffold(
         containerColor = Paper,
         floatingActionButton = {
-            FloatingActionButton(onClick = { adding = true }, containerColor = Ink, contentColor = Color.White) {
-                Icon(Icons.Default.Add, contentDescription = "Add")
-            }
+            AddButton("Add") { adding = true }
         },
     ) { pad ->
         LazyColumn(
@@ -630,7 +678,7 @@ private fun InvestScreen(listState: LazyListState, onBack: (() -> Unit)?) {
                             Text(flag(co), fontSize = 26.sp)
                             Spacer(Modifier.width(10.dp))
                             Column {
-                                Text(curMoney(cu, v), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
+                                RollingText(curMoney(cu, v), v, 28.sp, Ink)
                                 Text("in ${countryName(co)}", fontSize = 12.sp, color = Muted)
                             }
                         }
@@ -648,7 +696,7 @@ private fun InvestScreen(listState: LazyListState, onBack: (() -> Unit)?) {
             }
             if (view == "mine") {
                 items(holdings(invs), key = { "h" + it.name + it.country + it.cur }) { h ->
-                    HoldingCard(h) { addingTo = h }
+                    Box(Modifier.animateItem()) { HoldingCard(h) { addingTo = h } }
                 }
                 item { Text("Tap one to add to it (or take out). + makes a new one.", fontSize = 12.sp, color = Muted) }
             } else if (view == "type") {
@@ -667,7 +715,7 @@ private fun InvestScreen(listState: LazyListState, onBack: (() -> Unit)?) {
                             Text(investTotals(list).joinToString(" · ") { (_, cu, v) -> curMoney(cu, v) }, color = Muted)
                         }
                     }
-                    items(list, key = { it.id }) { i -> InvestRow(i) { editing = i } }
+                    items(list, key = { it.id }) { i -> Box(Modifier.animateItem()) { InvestRow(i) { editing = i } } }
                 }
             }
         }
@@ -690,7 +738,7 @@ private fun InvestScreen(listState: LazyListState, onBack: (() -> Unit)?) {
 @Composable
 private fun InvestRow(i: Inv, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).clickable(onClick = onClick).padding(12.dp),
+        Modifier.fillMaxWidth().tappable(RoundedCornerShape(12.dp), Card, onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(flag(i.country), fontSize = 22.sp)
@@ -806,7 +854,7 @@ private fun InvestDialog(existing: Inv?, onDismiss: () -> Unit, onSave: (Inv) ->
 @Composable
 private fun HoldingCard(h: Holding, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable(onClick = onClick).padding(14.dp),
+        Modifier.fillMaxWidth().tappable(RoundedCornerShape(16.dp), Card, onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(flag(h.country), fontSize = 26.sp)
@@ -820,7 +868,7 @@ private fun HoldingCard(h: Holding, onClick: () -> Unit) {
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(curMoney(h.cur, h.total), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Ink)
+            RollingText(curMoney(h.cur, h.total), h.total, 18.sp, Ink)
             Text("+ Add", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
