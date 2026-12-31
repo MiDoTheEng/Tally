@@ -115,6 +115,7 @@ private fun App(listenerOn: Boolean, opens: Int) {
     val nowKey = monthKey(System.currentTimeMillis())
     var key by rememberSaveable { mutableIntStateOf(nowKey) }
     // Opening a screen slides it in from the right; going back slides it out the same way.
+    Box(Modifier.fillMaxSize()) {
     AnimatedContent(
         targetState = screen,
         transitionSpec = {
@@ -142,6 +143,9 @@ private fun App(listenerOn: Boolean, opens: Int) {
                 onPlan = { screen = "plan" }, onInvest = { screen = "invest" }, onSpends = { screen = "spends" },
             )
         }
+    }
+        BottomBar(screen, { screen = it }, Modifier.align(Alignment.BottomCenter))
+        DoneScreen()
     }
 }
 
@@ -200,6 +204,7 @@ private fun PlanScreen(scroll: ScrollState, onDone: () -> Unit) {
         }
         MainButton("Save plan") { Store.setPlan(ctx, draft); onDone() }
         BackupCard()
+        Spacer(Modifier.height(96.dp))
     }
 }
 
@@ -279,24 +284,23 @@ private fun InvestScreen(listState: LazyListState, onBack: () -> Unit) {
     Scaffold(
         containerColor = Paper,
         floatingActionButton = {
-            AddButton("Add investment") { adding = true }
+            Box(Modifier.padding(bottom = 84.dp)) { AddButton("Add investment") { adding = true } }
         },
     ) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
             state = listState,
-            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 190.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                ScreenHeader("Investments", onBack) {
-                    RoundButton(R.drawable.i_file_down, "Save as PDF") {
-                        pdf.launch("investments-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".pdf")
+                BandCard(header = {
+                    ScreenHeader("Investments", onBack) {
+                        RoundButton(R.drawable.i_file_down, "Save as PDF") {
+                            pdf.launch("investments-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".pdf")
+                        }
                     }
-                }
-            }
-            item {
-                Hero {
+                }) {
                     Text("Invested now (put in − taken out)", color = OnHero, fontSize = 13.sp)
                     val totals = investTotals(invs)
                     if (totals.isEmpty()) Text("Add everything you've invested, old and new, with +. Pick the real date for old ones.",
@@ -350,14 +354,23 @@ private fun InvestScreen(listState: LazyListState, onBack: () -> Unit) {
     }
 
     addingTo?.let { h ->
-        AddToDialog(h, onDismiss = { addingTo = null }, onSave = { Store.upsertInv(ctx, it); addingTo = null })
+        AddToDialog(h, onDismiss = { addingTo = null }, onSave = {
+            Store.upsertInv(ctx, it); addingTo = null
+            val total = h.total + it.signed
+            Celebration.now = Done((if (it.out) "Taken out of " else "Added to ") + h.name, curMoney(it.cur, it.amount), it.amount,
+                "${flag(h.country)}  ${h.name} is now ${curMoney(h.cur, total)}")
+        })
     }
 
     if (adding || editing != null) {
         InvestDialog(
             existing = editing,
             onDismiss = { adding = false; editing = null },
-            onSave = { Store.upsertInv(ctx, it); adding = false; editing = null },
+            onSave = {
+                if (editing == null) Celebration.now = Done("Added to ${holdName(it)}", curMoney(it.cur, it.amount), it.amount,
+                    "${flag(it.country)}  ${it.kind} · ${countryName(it.country)}")
+                Store.upsertInv(ctx, it); adding = false; editing = null
+            },
             onDelete = { Store.deleteInv(ctx, it.id); editing = null },
         )
     }

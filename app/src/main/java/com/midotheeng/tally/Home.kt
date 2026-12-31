@@ -97,23 +97,39 @@ internal fun HomeScreen(
     val cal = Calendar.getInstance()
     val daysLeft = if (key == nowKey) cal.getActualMaximum(Calendar.DAY_OF_MONTH) - cal.get(Calendar.DAY_OF_MONTH) + 1 else 0
 
-    Scaffold(containerColor = Paper, floatingActionButton = { AddButton("Add spend") { adding = true } }) { pad ->
+    Scaffold(containerColor = Paper) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
             state = listState,
-            contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 104.dp),
+            contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 120.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "top") {
                 Row(Modifier.rise(0, rise), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                    Text(stringResource(R.string.app_name), Modifier.weight(1f), fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                    Box(Modifier.size(46.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Colours.now.ringA, Ink))), Alignment.Center) {
+                        Glyph(R.drawable.i_wallet, null, Color.White, 22.dp)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.app_name), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Personal budget", fontSize = 13.sp, color = Muted)
+                    }
                     RoundButton(R.drawable.i_palette, "Colours") { colouring = true }
                     SpendsPdfButton(key)
-                    RoundButton(R.drawable.i_settings_2, "Monthly plan", onPlan)
                 }
             }
-            item(key = "hero") {
-                Box(Modifier.animateItem().rise(1, rise)) { SummaryHero(plan, total, spent, daysLeft, key, nowKey, setKey, filled) }
+            item(key = "total") {
+                Box(Modifier.animateItem().rise(1, rise)) { TotalBlock(total, key, nowKey, setKey, filled) }
+            }
+            item(key = "tiles") {
+                Row(Modifier.rise(2, rise), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionTile("Add", R.drawable.i_plus, true, Modifier.weight(1f)) { adding = true }
+                    ActionTile("Plan", R.drawable.i_settings_2, false, Modifier.weight(1f), onPlan)
+                    ActionTile("Invest", R.drawable.i_trending_up, false, Modifier.weight(1f), onInvest)
+                    ActionTile("All", R.drawable.i_calendar, false, Modifier.weight(1f), onSpends)
+                }
+            }
+            item(key = "budget") {
+                Box(Modifier.animateItem().rise(2, rise)) { BudgetStrip(plan, spent, daysLeft, filled) }
             }
 
             if (!listenerOn) item(key = "listener") {
@@ -138,17 +154,17 @@ internal fun HomeScreen(
             item(key = "spends") {
                 Row(Modifier.animateItem().rise(2, rise).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Heading("Latest spends")
-                        if (review > 0) Text("$review to sort: tap the yellow ones", color = Color(0xFF9A6700), fontSize = 13.sp)
+                        Heading("Recent activity")
+                        if (review > 0) Text("$review to sort: tap the highlighted ones", color = Ink, fontSize = 13.sp)
                     }
-                    if (month.isNotEmpty()) TextButton(onClick = onSpends) { Text("See all ${month.size}", color = Ink, fontWeight = FontWeight.Bold) }
+                    if (month.isNotEmpty()) TextButton(onClick = onSpends) { Text("View all", color = Ink, fontWeight = FontWeight.Bold) }
                 }
             }
             if (month.isEmpty()) item(key = "none") {
                 Text("Nothing yet this month.", Modifier.animateItem().rise(3, rise), color = Muted)
             }
             // The ones to sort come first, so none hides behind "See all".
-            items(month.sortedBy { !it.review }.take(4), key = { it.id }) { t ->
+            items(month.sortedBy { !it.review }.take(5), key = { it.id }) { t ->
                 Box(Modifier.animateItem().rise(3, rise)) { TxnRow(t, showDay = true) { editing = t } }
             }
 
@@ -171,10 +187,12 @@ internal fun SpendsScreen(listState: LazyListState, key: Int, onBack: () -> Unit
     var adding by remember { mutableStateOf(false) }
     val month = txns.filter { monthKey(it.time) == key }.sortedByDescending { it.time }
 
-    Scaffold(containerColor = Paper, floatingActionButton = { AddButton("Add spend") { adding = true } }) { pad ->
+    Scaffold(containerColor = Paper, floatingActionButton = {
+        Box(Modifier.padding(bottom = 84.dp)) { AddButton("Add spend") { adding = true } }
+    }) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad), state = listState,
-            contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 104.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 190.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             item(key = "top") { ScreenHeader(monthName(key), onBack) { SpendsPdfButton(key) } }
             if (month.isEmpty()) item(key = "none") { Text("Nothing yet this month.", color = Muted) }
@@ -455,11 +473,14 @@ private fun dayName(t: Long): String {
 
 @Composable
 private fun TxnRow(t: Txn, showDay: Boolean, onClick: () -> Unit) {
+    val line = Track
     Row(
-        Modifier.fillMaxWidth().tappable(RoundedCornerShape(22.dp), if (t.review) Color(0xFFFFF1CC) else Card, onClick).padding(12.dp),
+        Modifier.fillMaxWidth().tappable(RoundedCornerShape(18.dp), if (t.review) Ink.copy(alpha = 0.10f) else Color.Transparent, onClick)
+            .drawBehind { drawLine(line, Offset(64.dp.toPx(), size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+            .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CatTile(t.category)
+        CatTile(t.category, 46.dp, round = true)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(t.note.ifBlank { t.category }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val time = timeFmt.format(Date(t.time))
@@ -470,7 +491,10 @@ private fun TxnRow(t: Txn, showDay: Boolean, onClick: () -> Unit) {
                 fontSize = 13.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(money(t.amount), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Column(horizontalAlignment = Alignment.End) {
+            Text("−" + money(t.amount), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            if (t.review) Text("Tap to sort", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -483,7 +507,12 @@ private fun TxnEditor(plan: Plan, key: Int, adding: Boolean, editing: Txn?, onCl
         existing = editing, plan = plan,
         defaultTime = if (key == monthKey(System.currentTimeMillis())) System.currentTimeMillis() else midMonth(key),
         onDismiss = onClose,
-        onSave = { Store.upsert(ctx, it); onClose() },
+        onSave = {
+            Store.upsert(ctx, it)
+            if (editing == null) Celebration.now = Done("Added to ${it.category}", "AED " + money(it.amount), it.amount,
+                it.note.ifBlank { "Logged " + timeFmt.format(Date(it.time)) })
+            onClose()
+        },
         onDelete = { Store.delete(ctx, it.id); onClose() },
     )
 }
@@ -521,5 +550,69 @@ private fun TxnSheet(existing: Txn?, plan: Plan, defaultTime: Long, onDismiss: (
             Text(dayFmt.format(Date(existing.time)) + if (existing.auto) " · logged from a notification" else "", Modifier.weight(1f), fontSize = 13.sp, color = Muted)
             TextButton(onClick = { onDelete(existing) }) { Glyph(R.drawable.i_trash_2, null, Warn, 18.dp); Text("Delete", Modifier.padding(start = 6.dp), color = Warn) }
         }
+    }
+}
+
+
+/* ---------------------------------------------------------------- Warm home blocks */
+
+/** The big centred total: dark whole dirhams, grey fils, and the month in a pill under it. */
+@Composable
+private fun TotalBlock(total: Double, key: Int, nowKey: Int, setKey: (Int) -> Unit, filled: Boolean) {
+    val shown = if (filled) total else 0.0
+    val whole = Math.floor(shown)
+    val fils = String.format(Locale.US, ".%02d", Math.round((shown - whole) * 100).coerceIn(0, 99))
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Total spent", color = Muted, fontSize = 15.sp)
+        val big = when (money(total).length) { in 0..5 -> 52; in 6..7 -> 46; else -> 38 }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("AED ", Modifier.padding(bottom = 10.dp), color = Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            RollingText(money(whole), whole, big.sp, Body, FontWeight.ExtraBold)
+            Text(fils, color = Muted.copy(alpha = 0.7f), fontSize = big.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        Row(
+            Modifier.padding(top = 10.dp).clip(CircleShape).background(Tint).padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(32.dp).tappable(CircleShape, Color.Transparent) { setKey(key - 1) }, Alignment.Center) {
+                Glyph(R.drawable.i_chevron_left, "Month before", Body, 16.dp)
+            }
+            Glyph(R.drawable.i_calendar, null, Ink, 16.dp)
+            AnimatedContent(
+                targetState = key,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(tween(260, easing = Smooth)) { dir * it / 3 } + fadeIn(tween(200)))
+                        .togetherWith(slideOutHorizontally(tween(260, easing = Smooth)) { -dir * it / 3 } + fadeOut(tween(120)))
+                },
+                label = "month",
+            ) { k -> Text(monthName(k), Modifier.padding(horizontal = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            Box(Modifier.size(32.dp).tappable(CircleShape, Color.Transparent) { if (key < nowKey) setKey(key + 1) }, Alignment.Center) {
+                Glyph(R.drawable.i_chevron_right, "Month after", if (key < nowKey) Body else Muted.copy(alpha = 0.35f), 16.dp)
+            }
+        }
+    }
+}
+
+/** Day-to-day spending against its limit, and what that leaves for each day. */
+@Composable
+private fun BudgetStrip(plan: Plan, spent: Double, daysLeft: Int, filled: Boolean) {
+    val left = plan.spendTotal - spent
+    Column(Modifier.fillMaxWidth().clip(CardShape).background(Card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Day-to-day", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Text(money(spent), fontWeight = FontWeight.Bold, color = if (left < 0) Warn else Body)
+            Text(" / ${money(plan.spendTotal)}", color = Muted, fontSize = 13.sp)
+        }
+        Bar(if (plan.spendTotal > 0) (spent / plan.spendTotal).toFloat() else 0f, left < 0, Ink, filled)
+        Text(
+            when {
+                left < 0 -> "Over by AED ${money(-left)}"
+                daysLeft > 0 -> "AED ${money(left)} left · about ${money(Math.floor(left / daysLeft))} a day for " +
+                    (if (daysLeft == 1) "the last day" else "$daysLeft days")
+                else -> "AED ${money(left)} was left"
+            },
+            fontSize = 13.sp, color = if (left < 0) Warn else Muted,
+        )
     }
 }

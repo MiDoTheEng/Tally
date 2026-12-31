@@ -32,9 +32,15 @@ import androidx.compose.ui.unit.sp
 class Palette(
     val name: String, val hero: List<Color>, val glowA: Color, val glowB: Color, val ringA: Color, val ringB: Color,
     val second: Color, val onHero: Color, val ink: Color, val deep: Color, val paper: Color, val tint: Color,
+    /** Colour of the band behind cards (Investments header); soft tint when not set. */
+    val band: Color = tint,
 )
 
 val PALETTES = listOf(
+    // Cream page, orange accent, lavender bands: the look from the design video.
+    Palette("Warm", listOf(Color(0xFFFF9459), Color(0xFFF26B2C), Color(0xFF9C3A12)), Color(0xFFFFD66B), Color(0xFF8E7CF6),
+        Color(0xFFFFD27A), Color(0xFFFF7A3D), Color(0xFFB9C0F8), Color(0xFFFFE6D8), Color(0xFFF26B2C), Color(0xFF221E1B),
+        Color(0xFFF7F3EC), Color(0xFFEFEAE2), band = Color(0xFFB3BCF6)),
     Palette("Sunset", listOf(Color(0xFFD9486A), Color(0xFF7A2468), Color(0xFF26103F)), Color(0xFFFF9A4D), Color(0xFF7B3FF2),
         Color(0xFFFFE08A), Color(0xFFFFB03A), Color(0xFFFF8FB8), Color(0xFFF6D3E0), Color(0xFFA82A66), Color(0xFF2B1242), Color(0xFFFBF4F5), Color(0xFFFFE1DC)),
     Palette("Aurora", listOf(Color(0xFF3D4FE0), Color(0xFF2B2A8F), Color(0xFF0D1140)), Color(0xFF2FE6C0), Color(0xFFB04BFF),
@@ -55,7 +61,13 @@ object Colours {
         private set
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("look", Context.MODE_PRIVATE)
-    fun load(ctx: Context) { val n = prefs(ctx).getString("palette", null); now = PALETTES.firstOrNull { it.name == n } ?: PALETTES[0] }
+    fun load(ctx: Context) {
+        val p = prefs(ctx)
+        // One-time: switch to the new Warm look (the palette picker can still change it after).
+        if (!p.getBoolean("warm_v1", false)) p.edit().putString("palette", "Warm").putBoolean("warm_v1", true).apply()
+        val n = p.getString("palette", null)
+        now = PALETTES.firstOrNull { it.name == n } ?: PALETTES[0]
+    }
     fun set(ctx: Context, p: Palette) { now = p; prefs(ctx).edit().putString("palette", p.name).apply() }
 }
 

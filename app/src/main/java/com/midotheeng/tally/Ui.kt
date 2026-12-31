@@ -114,9 +114,9 @@ internal fun Glyph(@DrawableRes id: Int, label: String?, tint: Color, size: Dp =
 
 /** The coloured icon tile of a category. */
 @Composable
-internal fun CatTile(name: String, size: Dp = 44.dp) {
+internal fun CatTile(name: String, size: Dp = 44.dp, round: Boolean = false) {
     val l = look(name)
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.34f))
+    Box(Modifier.size(size).clip(if (round) CircleShape else RoundedCornerShape(size * 0.34f))
         .background(Brush.linearGradient(listOf(lerp(l.color, Color.White, 0.22f), l.color))), Alignment.Center) {
         Glyph(l.icon, null, Color.White, size * 0.5f)
     }
@@ -142,7 +142,7 @@ internal fun Heading(text: String, modifier: Modifier = Modifier) =
 /** Round icon button on the page. */
 @Composable
 internal fun RoundButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(46.dp).tappable(CircleShape, Card, onClick), Alignment.Center) { Glyph(icon, label, Ink, 20.dp) }
+    Box(Modifier.size(46.dp).tappable(CircleShape, Tint, onClick), Alignment.Center) { Glyph(icon, label, Body, 20.dp) }
 }
 
 /** Back arrow, title and an optional action: the top of every inner screen. */

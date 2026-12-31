@@ -123,6 +123,6 @@ fun Tick(done: Boolean, modifier: Modifier = Modifier) {
             Modifier.size(24.dp).clip(CircleShape).background(if (d) Ink else Color.Transparent)
                 .border(2.dp, if (d) Ink else Color(0xFFC9D3CC), CircleShape),
             Alignment.Center,
-        ) { if (d) Glyph(R.drawable.i_check, "Done", Lime, 14.dp) }
+        ) { if (d) Glyph(R.drawable.i_check, "Done", Color.White, 14.dp) }
     }
 }
