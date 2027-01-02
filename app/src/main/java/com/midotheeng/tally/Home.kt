@@ -152,7 +152,7 @@ internal fun HomeScreen(
             if (listenerOn && !PayCard.allowed && !cardTipHidden) item(key = "paycard") {
                 Box(Modifier.animateItem().rise(2, rise)) {
                     Tip("See a card when you pay",
-                        "Allow Spent to \"Display over other apps\" and an animated card drops down after each card payment. " +
+                        "Allow Spent to \"Display over other apps\" and an animated card comes up after each card payment. " +
                             "You can turn it off in Plan.",
                         onOpen = { PayCard.openPermission(ctx) },
                         onHide = { Store.setFlag(ctx, "card_tip_hidden"); cardTipHidden = true })

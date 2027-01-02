@@ -17,4 +17,4 @@ The APK is built by GitHub Actions on every push and published to the `latest` r
 - Motion (Motion.kt): totals roll digit by digit, bars and lists glide, cards spring when pressed. Runs only on a change, never loops.
 - Look (Ui.kt, Home.kt): dark hero with a salary ring, an icon and colour per category, slide-up sheets. Font: Figtree (SIL OFL 1.1). Icons: Lucide (ISC).
 - Colours (Colours.kt): six palettes, picked with the palette button on the home screen.
-- Payment card (PayCard.kt): when a payment is logged from a notification, an animated card drops over the current app for about 5 seconds (needs "Display over other apps"; paid while locked = shown at the next unlock). Switch and "Try it" are in Plan.
+- Payment card (PayCard.kt): when a payment is logged from a notification, an animated card comes up over the current app for about 5 seconds (needs "Display over other apps"; paid while locked = shown at the next unlock). Switch and "Try it" are in Plan.
