@@ -59,14 +59,16 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * The card that drops over whatever is on the screen when a payment is logged.
+ * The card that comes up over whatever is on the screen when a payment is logged (from the bottom: the phone's own
+ * notification takes the top).
  * It exists only for the few seconds it is shown: no service of its own, nothing running in between.
  */
 internal object PayCard {
     private const val FRESH = 5 * 60_000L          // an older payment found while catching up gets no card
     private const val WAIT = 30 * 60_000L          // paid with the phone locked: shown at the next unlock, within this time
     private val main = Handler(Looper.getMainLooper())
-    private val queue = ArrayDeque<Txn>()
+    private class Show(val t: Txn, val from: String)
+    private val queue = ArrayDeque<Show>()
     private var showing = false
     private var unlock: BroadcastReceiver? = null
 
@@ -85,16 +87,16 @@ internal object PayCard {
             .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) } }
     }
 
-    /** A payment was just logged from a notification. */
-    fun paid(ctx: Context, t: Txn) {
-        if (isOn(ctx) && abs(System.currentTimeMillis() - t.time) < FRESH) show(ctx, t)
+    /** A payment was just logged from a notification; [title] is its title (the bank's name in an SMS). */
+    fun paid(ctx: Context, t: Txn, title: String) {
+        if (isOn(ctx) && abs(System.currentTimeMillis() - t.time) < FRESH) show(ctx, t, title)
     }
 
-    fun show(ctx: Context, t: Txn) {
+    fun show(ctx: Context, t: Txn, title: String = "") {
         val app = ctx.applicationContext
         main.post {
             if (!Settings.canDrawOverlays(app)) return@post
-            if (queue.size < 3) queue.addLast(t)
+            if (queue.size < 3) queue.addLast(Show(t, sourceName(t, title)))
             next(app)
         }
     }
@@ -104,10 +106,10 @@ internal object PayCard {
         val locked = app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         val awake = app.getSystemService(PowerManager::class.java)?.isInteractive != false
         if (locked || !awake) { waitForUnlock(app); return }
-        queue.removeAll { System.currentTimeMillis() - it.time > WAIT }
-        val t = queue.removeFirstOrNull() ?: return
+        queue.removeAll { System.currentTimeMillis() - it.t.time > WAIT }
+        val s = queue.removeFirstOrNull() ?: return
         showing = true
-        if (!runCatching { put(app, t) }.isSuccess) showing = false
+        if (!runCatching { put(app, s.t, s.from) }.isSuccess) showing = false
     }
 
     private fun waitForUnlock(app: Context) {
@@ -123,7 +125,7 @@ internal object PayCard {
         app.registerReceiver(r, IntentFilter(Intent.ACTION_USER_PRESENT))
     }
 
-    private fun put(app: Context, t: Txn) {
+    private fun put(app: Context, t: Txn, from: String) {
         Store.load(app)
         Colours.load(app)
         val wm = app.getSystemService(WindowManager::class.java)
@@ -140,7 +142,7 @@ internal object PayCard {
         }
         view.setContent {
             SpentTheme(page = false) {
-                DroppingCard(t, onGone = { main.post { gone() } }, onOpen = {
+                DroppingCard(t, from, onGone = { main.post { gone() } }, onOpen = {
                     runCatching {
                         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                     }
@@ -154,7 +156,7 @@ internal object PayCard {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP; title = "Spent payment card" }
+        ).apply { gravity = Gravity.BOTTOM; title = "Spent payment card" }
         owner.start()
         wm.addView(view, lp)
         main.postDelayed({ gone() }, 12_000)   // whatever happens, it never stays
@@ -172,47 +174,58 @@ internal object PayCard {
 
 /* ---------------------------------------------------------------- What it looks like */
 
-/** Drops in, plays, and slides away. Tap opens Spent, a push up sends it off. */
+/** True once the first frames are really on the screen, so a slow start never eats the animation. */
 @Composable
-private fun DroppingCard(t: Txn, onGone: () -> Unit, onOpen: () -> Unit) {
-    val y = remember { Animatable(-1.15f) }
+private fun rememberDrawn(): Boolean {
+    var drawn by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { repeat(3) { withFrameNanos { } }; drawn = true }
+    return drawn
+}
+
+/** Comes up, plays, and slides away. Tap opens Spent, a push down sends it off. */
+@Composable
+private fun DroppingCard(t: Txn, from: String, onGone: () -> Unit, onOpen: () -> Unit) {
+    val y = remember { Animatable(1.1f) }
     val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
     suspend fun leave() {
         if (leaving) return
         leaving = true
-        y.animateTo(-1.2f, tween(320, easing = Smooth))
+        y.animateTo(1.15f, tween(320, easing = Smooth))
         onGone()
     }
-    LaunchedEffect(Unit) {
-        y.animateTo(0f, spring(dampingRatio = 0.68f, stiffness = 170f))
-    }
-    LaunchedEffect(Unit) { delay(5200); leave() }
+    val drawn = rememberDrawn()
+    LaunchedEffect(drawn) { if (drawn) y.animateTo(0f, spring(dampingRatio = 0.68f, stiffness = 170f)) }
+    LaunchedEffect(drawn) { if (drawn) { delay(5200); leave() } }
     var drag by remember { mutableFloatStateOf(0f) }
     Column(
         Modifier.fillMaxWidth().graphicsLayer { translationY = y.value * size.height + drag }
-            .draggable(rememberDraggableState { drag = (drag + it).coerceAtMost(0f) }, Orientation.Vertical,
-                onDragStopped = { if (drag < -60f) scope.launch { leave() } else drag = 0f })
-            .padding(start = 16.dp, end = 16.dp, top = 44.dp, bottom = 26.dp),
+            .draggable(rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) }, Orientation.Vertical,
+                onDragStopped = { if (drag > 60f) scope.launch { leave() } else drag = 0f })
+            .padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        BankCard(t, Modifier.widthIn(max = 400.dp).fillMaxWidth()) { onOpen(); scope.launch { leave() } }
+        BankCard(t, Modifier.widthIn(max = 400.dp).fillMaxWidth(), from) { onOpen(); scope.launch { leave() } }
         LeftStrip(t, Modifier.widthIn(max = 400.dp).fillMaxWidth())
     }
 }
 
 /** A payment card in the app's colours: flips to its front, the waves beat twice, light runs over it, the amount rolls, and it ticks. */
 @Composable
-internal fun BankCard(t: Txn, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+internal fun BankCard(t: Txn, modifier: Modifier = Modifier, from: String = "Spent", onClick: (() -> Unit)? = null) {
     val turn = remember { Animatable(-200f) }
     val waves = remember { Animatable(0f) }
     val light = remember { Animatable(0f) }
     val tick = remember { Animatable(0f) }
     var counted by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { turn.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 60f)) }
-    LaunchedEffect(Unit) { delay(650); counted = true; light.animateTo(1f, tween(900, easing = Smooth)) }
-    LaunchedEffect(Unit) { delay(600); repeat(2) { waves.snapTo(0f); waves.animateTo(1f, tween(620)) } }
-    LaunchedEffect(Unit) { delay(1650); tick.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 320f)) }
+    val drawn = rememberDrawn()
+    LaunchedEffect(drawn) {
+        if (!drawn) return@LaunchedEffect
+        launch { turn.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 60f)) }
+        launch { delay(650); counted = true; light.animateTo(1f, tween(900, easing = Smooth)) }
+        launch { delay(600); repeat(2) { waves.snapTo(0f); waves.animateTo(1f, tween(620)) } }
+        launch { delay(1650); tick.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 320f)) }
+    }
 
     val shape = RoundedCornerShape(26.dp)
     val p = Colours.now
@@ -240,7 +253,7 @@ internal fun BankCard(t: Txn, modifier: Modifier = Modifier, onClick: (() -> Uni
             Box(Modifier.fillMaxWidth().padding(top = 26.dp).height(44.dp).background(Color.Black.copy(alpha = 0.55f)))
         } else Column(Modifier.fillMaxSize().padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sourceName(t), Modifier.weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Text(from, Modifier.weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                 Canvas(Modifier.size(30.dp)) {
                     // Contactless waves, lighting one after the other.
                     for (i in 0..3) {
@@ -312,10 +325,10 @@ private fun LeftStrip(t: Txn, modifier: Modifier) {
     }
 }
 
-private fun sourceName(t: Txn): String {
-    val s = t.src.lowercase()
+private fun sourceName(t: Txn, title: String): String {
+    val s = (t.src + " " + title).lowercase()
     return when {
-        s == Parser.WALLET -> "Google Wallet"
+        t.src == Parser.WALLET -> "Google Wallet"
         s.contains("adcb") -> "ADCB"
         s.contains("adib") -> "ADIB"
         s.contains("mashreq") -> "Mashreq"
@@ -333,7 +346,7 @@ internal fun PayCardSettings() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Heading("Card when I pay")
-                Text("An animated card drops over the screen when a payment is logged.", fontSize = 13.sp, color = Muted)
+                Text("An animated card comes up over the screen when a payment is logged.", fontSize = 13.sp, color = Muted)
             }
             Switch(on, { on = it; PayCard.turn(ctx, it) }, colors = SwitchDefaults.colors(checkedTrackColor = Ink))
         }
