@@ -24,7 +24,7 @@ P="com.midotheeng.tally"
 def rec(n,act,sec=8):
     r=sp.Popen(["adb","shell",f"screenrecord --time-limit {sec} --size 540x1200 /sdcard/{n}.mp4"]); time.sleep(1.5); act(); r.wait(); time.sleep(1)
     sp.run(["adb","pull",f"/sdcard/{n}.mp4",f"out/{n}.mp4"])
-    sp.run(["ffmpeg","-v","error","-y","-i",f"out/{n}.mp4","-vf","fps=6,scale=216:-1,tile=12x4","-frames:v","1",f"out/{n}.png"])
+    sp.run(["ffmpeg","-v","error","-y","-i",f"out/{n}.mp4","-vf","fps=5,scale=216:-1,tile=12x5","-frames:v","1",f"out/{n}.png"])
 def sms(t): print(sp.run(["adb","emu","sms","send","ADCB",t],capture_output=True,text=True))
 try:
     sp.run(["adb","install","-r","app/build/outputs/apk/release/app-release.apk"])
@@ -38,7 +38,7 @@ try:
     tap("Plan"); 
     for _ in range(5): swipe()
     shot("03-plan"); p=find("Try it"); rec("10-try",lambda: sh(f"input tap {p[0]} {p[1]}"))
-    sh("am start -a android.settings.SETTINGS"); time.sleep(4)
+    sh("input keyevent 3"); time.sleep(4)
     rec("11-sms",lambda: sms("Purchase of AED 86.25 at CARREFOUR on 02/01/2027. Avl Bal AED 1,000.00"),12)
     # locked phone: shown after unlock
     sh("input keyevent 26"); time.sleep(3); sms("Purchase of AED 120.00 at ADNOC on 02/01/2027. Avl Bal AED 880.00"); time.sleep(5)
