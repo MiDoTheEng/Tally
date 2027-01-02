@@ -86,7 +86,8 @@ internal fun BottomBar(current: String, onPick: (String) -> Unit, modifier: Modi
 
 /* ---------------------------------------------------------------- Done screen */
 
-internal class Done(val title: String, val amount: String, val value: Double, val note: String)
+/** [spend]: shows the payment card instead of the coin. */
+internal class Done(val title: String, val amount: String, val value: Double, val note: String, val spend: Txn? = null)
 
 /** Set this to show the "done" screen over everything. */
 internal object Celebration { var now by mutableStateOf<Done?>(null) }
@@ -116,7 +117,8 @@ internal fun DoneScreen() {
                 // The page curves up into the colour, like a hill.
                 drawOval(page, Offset(-size.width * 0.3f, size.height * 0.84f), Size(size.width * 1.6f, size.height * 0.5f))
             }, Alignment.Center) {
-                Canvas(Modifier.size(260.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) { coin(deep, turn.value) }
+                if (shown.spend != null) BankCard(shown.spend, Modifier.padding(start = 34.dp, end = 34.dp, bottom = 24.dp).widthIn(max = 360.dp).fillMaxWidth())
+                else Canvas(Modifier.size(260.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) { coin(deep, turn.value) }
             }
             Column(
                 Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp),

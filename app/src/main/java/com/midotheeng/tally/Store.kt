@@ -217,10 +217,10 @@ object Store {
     /**
      * A payment seen in a notification. The same purchase often shows twice (Wallet + bank SMS), so the
      * same amount within 10 minutes from a *different* app counts once. Two payments of the same amount
-     * reported by the same app (two coffees) are both kept.
+     * reported by the same app (two coffees) are both kept. Returns the new spend, or null for a repeat.
      */
     @Synchronized
-    fun addAuto(ctx: Context, p: Parsed, time: Long, src: String): Boolean {
+    fun addAuto(ctx: Context, p: Parsed, time: Long, src: String): Txn? {
         load(ctx)
         val list = _txns.value
         val dup = list.firstOrNull {
@@ -228,13 +228,14 @@ object Store {
         }
         if (dup != null) {
             if (dup.note.isBlank() && p.merchant.isNotBlank()) upsertRaw(ctx, dup.copy(note = p.merchant))
-            return false
+            return null
         }
         // A "maybe" for the same payment is now confirmed: drop it.
         dropMaybe(ctx) { abs(it.amount - p.amount) < 0.01 && abs(it.time - time) < 10 * 60_000 }
         val (cat, sure) = guessCategory(p)
-        saveTxns(ctx, list + Txn(amount = p.amount, category = cat, note = p.merchant, time = time, auto = true, review = !sure, src = src))
-        return true
+        val t = Txn(amount = p.amount, category = cat, note = p.merchant, time = time, auto = true, review = !sure, src = src)
+        saveTxns(ctx, list + t)
+        return t
     }
 
     @Synchronized

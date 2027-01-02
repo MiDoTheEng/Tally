@@ -61,7 +61,7 @@ private fun figtree(w: Int) = Font(R.font.figtree, FontWeight(w), variationSetti
 private val Figtree = FontFamily(figtree(400), figtree(500), figtree(600), figtree(700), figtree(800))
 
 @Composable
-internal fun SpentTheme(content: @Composable () -> Unit) {
+internal fun SpentTheme(page: Boolean = true, content: @Composable () -> Unit) {
     val base = Typography()
     fun TextStyle.f() = copy(fontFamily = Figtree, letterSpacing = 0.sp)
     MaterialTheme(
@@ -74,7 +74,10 @@ internal fun SpentTheme(content: @Composable () -> Unit) {
             labelLarge = base.labelLarge.f().copy(fontWeight = FontWeight.SemiBold), labelMedium = base.labelMedium.f(), labelSmall = base.labelSmall.f(),
             titleLarge = base.titleLarge.f(), titleMedium = base.titleMedium.f(), headlineSmall = base.headlineSmall.f(),
         ),
-    ) { Surface(Modifier.fillMaxSize(), color = Paper, contentColor = Body, content = content) }
+    ) {
+        // The payment card floats over other apps, so it has no page behind it.
+        if (page) Surface(Modifier.fillMaxSize(), color = Paper, contentColor = Body, content = content) else content()
+    }
 }
 
 /* ---------------------------------------------------------------- Category look */

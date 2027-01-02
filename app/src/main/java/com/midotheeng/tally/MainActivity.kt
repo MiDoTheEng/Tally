@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        PayCard.refresh(this)
         listenerOn.value = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         // If a battery saver unbound the listener, this binds it again (and it then catches up on missed payments).
         if (listenerOn.value) SpendListener.rebind(this)
@@ -203,6 +204,7 @@ private fun PlanScreen(scroll: ScrollState, onDone: () -> Unit) {
             }
         }
         MainButton("Save plan") { Store.setPlan(ctx, draft); onDone() }
+        PayCardSettings()
         BackupCard()
         Spacer(Modifier.height(96.dp))
     }

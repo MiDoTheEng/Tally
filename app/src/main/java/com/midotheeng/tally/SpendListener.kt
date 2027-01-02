@@ -50,6 +50,7 @@ class SpendListener : NotificationListenerService() {
 
             when (val r = Parser.parse(pkg, title, text)) {
                 is Parser.Result.Spend -> Store.addAuto(applicationContext, r.parsed, sbn.postTime, pkg)
+                    ?.let { PayCard.paid(applicationContext, it) }
                 is Parser.Result.Maybe -> Store.addMaybe(applicationContext, r.parsed, sbn.postTime, pkg)
                 Parser.Result.None -> Unit
             }

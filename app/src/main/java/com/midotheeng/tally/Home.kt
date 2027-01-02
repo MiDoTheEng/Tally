@@ -85,6 +85,7 @@ internal fun HomeScreen(
     val nowKey = monthKey(System.currentTimeMillis())
     var batteryHidden by remember { mutableStateOf(Store.flag(ctx, "battery_tip_hidden")) }
     val unrestricted = ctx.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(ctx.packageName) ?: true
+    var cardTipHidden by remember { mutableStateOf(Store.flag(ctx, "card_tip_hidden")) }
     var editing by remember { mutableStateOf<Txn?>(null) }
     var adding by remember { mutableStateOf(false) }
 
@@ -146,6 +147,15 @@ internal fun HomeScreen(
                         "Set Spent to \"Unrestricted\" in battery settings, so a battery saver can't switch tracking off.",
                         onOpen = { runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } },
                         onHide = { Store.setFlag(ctx, "battery_tip_hidden"); batteryHidden = true })
+                }
+            }
+            if (listenerOn && !PayCard.allowed && !cardTipHidden) item(key = "paycard") {
+                Box(Modifier.animateItem().rise(2, rise)) {
+                    Tip("See a card when you pay",
+                        "Allow Spent to \"Display over other apps\" and an animated card drops down after each card payment. " +
+                            "You can turn it off in Plan.",
+                        onOpen = { PayCard.openPermission(ctx) },
+                        onHide = { Store.setFlag(ctx, "card_tip_hidden"); cardTipHidden = true })
                 }
             }
             if (maybes.isNotEmpty()) item(key = "maybes") { Box(Modifier.animateItem()) { MaybeCard(maybes) } }
@@ -510,7 +520,7 @@ private fun TxnEditor(plan: Plan, key: Int, adding: Boolean, editing: Txn?, onCl
         onSave = {
             Store.upsert(ctx, it)
             if (editing == null) Celebration.now = Done("Added to ${it.category}", "AED " + money(it.amount), it.amount,
-                it.note.ifBlank { "Logged " + timeFmt.format(Date(it.time)) })
+                it.note.ifBlank { "Logged " + timeFmt.format(Date(it.time)) }, spend = it)
             onClose()
         },
         onDelete = { Store.delete(ctx, it.id); onClose() },
